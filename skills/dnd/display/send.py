@@ -107,6 +107,39 @@ def _read_token() -> str:
         return ""
 
 
+def _read_stdin_body(wait: float) -> str:
+    """The text body on stdin, without blocking on a stdin that never ends.
+
+    A terminal has no body. A pipe, heredoc or redirected file reaches EOF, so
+    it is read in full. Anything else (Claude Code's Bash tool hands scripts a
+    socket that is never closed) is read only for what arrives: up to `wait`
+    seconds for the first bytes, then until EOF or a quiet `wait`. A bare
+    `--xp-award` returns at once instead of hanging the turn.
+    """
+    import select
+    import stat
+
+    try:
+        if sys.stdin.isatty():
+            return ""
+        fd = sys.stdin.fileno()
+        mode = os.fstat(fd).st_mode
+    except (OSError, ValueError, AttributeError):
+        return ""
+    if stat.S_ISFIFO(mode) or stat.S_ISREG(mode):
+        return sys.stdin.read()
+    chunks: list[bytes] = []
+    try:
+        while select.select([fd], [], [], wait)[0]:
+            data = os.read(fd, 65536)
+            if not data:
+                break
+            chunks.append(data)
+    except (OSError, ValueError):
+        pass  # select() on a non-socket handle fails on Windows: no body
+    return b"".join(chunks).decode(sys.stdin.encoding or "utf-8", errors="replace")
+
+
 def _endpoint_label(url: str) -> str:
     """Short label for stderr reporting and the send-log."""
     if url.endswith("/chunk"):  return "chunk"
@@ -473,10 +506,10 @@ def main() -> None:
 
     # Two categories of flags drive whether to read stdin:
     #   1. Content flags (--player/--npc/--dice/--tutor/--action): body REQUIRED.
-    #      Always read stdin — script will abort below if the body is empty.
+    #      The script aborts below if no body arrives.
     #   2. Everything else (plain narration, stat-only, award-only, award+body):
-    #      body OPTIONAL. Read stdin when piped (heredoc/pipe), skip when an
-    #      interactive TTY to avoid blocking on an unattended call.
+    #      body OPTIONAL. A heredoc or pipe is read; a terminal, or a stdin
+    #      that never closes with nothing on it, is not (_read_stdin_body).
     #
     # Award flags (--inspiration-*/--xp-*/--milestone-*) fall into category 2:
     # reading piped stdin under the isatty() gate lets bundled narration flow
@@ -559,10 +592,9 @@ def main() -> None:
             return
 
     _has_content_flag = bool(args.player or args.npc or args.dice or args.tutor or args.action)
-    if _has_content_flag:
-        text = sys.stdin.read()
-    else:
-        text = "" if sys.stdin.isatty() else sys.stdin.read()
+    # A content flag waits longer for its body; a missing one then aborts
+    # below with a message instead of hanging (#88).
+    text = _read_stdin_body(2.0 if _has_content_flag else 0.2)
     token = _read_token()
 
     # ── Inspiration award/spend ──────────────────────────────────────────────
