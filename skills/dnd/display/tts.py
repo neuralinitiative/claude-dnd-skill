@@ -28,7 +28,7 @@ from typing import Optional
 
 # ── Configuration ───────────────────────────────────────────────────────────
 
-GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+GEMINI_TTS_MODEL = "gemini-3.8-flash-tts"
 GEMINI_TTS_URL = (
     f"https://generativelanguage.googleapis.com/v1beta/models/"
     f"{GEMINI_TTS_MODEL}:generateContent"
@@ -166,6 +166,36 @@ class TtsError(Exception):
     """Raised by synthesize_strict; caught by synthesize to fail silently."""
 
 
+def _as_pcm(audio: bytes) -> bytes:
+    """Raw L16 PCM from what the API returned.
+
+    The 2.5 preview model returned bare PCM; the 3.8 models return a complete
+    WAV file on unary requests. The player and the clip cache both expect
+    bare 24 kHz mono 16-bit PCM, so a WAV is unwrapped to its data chunk and
+    any other format is refused rather than played as noise.
+    """
+    if audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+        return audio
+    pos, fmt_ok = 12, False
+    while pos + 8 <= len(audio):
+        cid = audio[pos:pos + 4]
+        size = int.from_bytes(audio[pos + 4:pos + 8], "little")
+        body = audio[pos + 8:pos + 8 + size]
+        if cid == b"fmt ":
+            fmt, channels = (int.from_bytes(body[i:i + 2], "little") for i in (0, 2))
+            rate = int.from_bytes(body[4:8], "little")
+            bits = int.from_bytes(body[14:16], "little")
+            if (fmt, channels, rate, bits) != (1, 1, 24000, 16):
+                raise TtsError(f"unexpected wav format {fmt}/{channels}ch/{rate}Hz/{bits}bit")
+            fmt_ok = True
+        elif cid == b"data":
+            if not fmt_ok:
+                raise TtsError("wav data before fmt")
+            return body
+        pos += 8 + size + (size & 1)
+    raise TtsError("wav without a data chunk")
+
+
 def synthesize_strict(
     text: str,
     voice: str = DEFAULT_VOICE,
@@ -238,7 +268,9 @@ def synthesize_strict(
         raise TtsError(f"bad response shape: {e}") from e
 
     try:
-        pcm = base64.b64decode(b64)
+        pcm = _as_pcm(base64.b64decode(b64))
+    except TtsError:
+        raise
     except Exception as e:
         raise TtsError(f"bad base64: {e}") from e
 
