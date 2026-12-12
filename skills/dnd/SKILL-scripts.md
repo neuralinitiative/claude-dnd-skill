@@ -137,9 +137,10 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/character.py calc --class fighter --level 1 
 python3 ${CLAUDE_SKILL_DIR}/scripts/character.py calc --class fighter ... --armor chain-mail --shield --fighting-style defense
 
 # Level-up HP and bonus calculation, plus the choices the level owes
-# (ASI, subclass, invocations, pact boon, fighting style, retroactive CON HP)
+# (ASI, subclass, invocations, pact boon, fighting style, retroactive CON HP).
+# --hp/--max-hp print the new current/max: current rises by the gain, 0 HP stays 0.
 python3 ${CLAUDE_SKILL_DIR}/scripts/character.py levelup --class fighter --from 1 --hp-roll 7 --con-mod 2 \
-    [--con-mod-before 1] [--subclass champion] [--ruleset 2014|2024]
+    [--con-mod-before 1] [--subclass champion] [--hp 9 --max-hp 12] [--ruleset 2014|2024]
 
 # Short rest: spend Hit Dice (refuses at 0 HP or with none left)
 python3 ${CLAUDE_SKILL_DIR}/scripts/character.py hitdie --die d10 --con-mod 2 --hp 9 --max-hp 20 --remaining 3 --count 2 -c $CAMP

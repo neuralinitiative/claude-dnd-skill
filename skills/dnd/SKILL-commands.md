@@ -568,7 +568,7 @@ Default to `Step by step` if the question is dismissed. Either path lands in the
 5. Ask: Fighting Style (Fighter/Paladin/Ranger), spells (if caster)
 6. Assign starting equipment per class + background
 7. Write to `characters/<name>.md` using `templates/character-sheet.md`; set `## Campaign History → Origin campaign`
-8. Add to `state.md` party line
+8. Add to `state.md` party line. **Then tie the character into the story.** Read `world.md` (`## Adventure Nodes`, factions, NPCs) and pick one thread that connects to this character's pillar, background or class: someone in a node who knows them, a faction that wants what they have, a place their past runs through. Write it as one line in the sheet's `## Character Pillar → Active hooks` and add it to `state.md → ## Open Threads & Rumours`, then make it surface in their first session. This is a connection in the world, not a new fact about the character: it never contradicts what the player wrote, and with no pillar it builds on background and class alone (the pillar itself stays blank). A character the story never reaches for drifts through the campaign as a passenger.
 9. Mirror to global roster: `cp characters/<name>.md ~/.claude/dnd/characters/<name>.md`
 10. Run supplemental builder to fetch any non-SRD spells/features the character uses:
     ```bash
@@ -615,7 +615,7 @@ Read `characters/<name>.md`, display cleanly. If name omitted and one character 
    |    |         | 20 | 355,000 |
 
    Insufficient XP → report deficit and stop. Only continue on explicit DM override.
-2. Read sheet. Run `character.py levelup --class <c> --from <n> --con-mod <m> [--con-mod-before <old>] [--subclass <s>] -c <campaign>`. It lists the **choices the new level owes** — an Ability Score Improvement, the subclass, Eldritch Invocations (by the SRD table), a Pact Boon, a Fighting Style — and the retroactive HP when the CON modifier rose; resolve every one with the player before writing the sheet. Apply class features. Ask for HP roll or average. Update sheet + global roster. Narrate the growth.
+2. Read sheet. Run `character.py levelup --class <c> --from <n> --con-mod <m> [--con-mod-before <old>] [--subclass <s>] --hp <current> --max-hp <max> -c <campaign>`. It lists the **choices the new level owes** — an Ability Score Improvement, the subclass, Eldritch Invocations (by the SRD table), a Pact Boon, a Fighting Style — and the retroactive HP when the CON modifier rose; resolve every one with the player before writing the sheet. Apply class features. Ask for HP roll or average. **Current HP rises by the HP gained, not to the new maximum, and a character at 0 HP stays at 0** — levelling up heals nothing, and an unconscious or stable character is still down until something restores HP. Update sheet + global roster. Narrate the growth.
 
    **Ruleset-aware subclass timing (added 2026-05-08):** read campaign ruleset via `paths.campaign_ruleset(<campaign>)`.
    - **2014:** Subclass selection happens at the class's specified level (Cleric/Sorcerer/Warlock at 1; Druid/Wizard at 2; most others at 3).
@@ -702,9 +702,9 @@ Run `scripts/dice.py <notation>`. Display output verbatim. Examples: `d20`, `2d6
    ```bash
    python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --turn-order '{"order":[...],"current":"FirstName","round":1}'
    ```
-5. Save STATE_JSON to `state.md` under `## Active Combat`.
-6. Step through turns using the per-turn sequence (in SKILL.md Active DM Mode).
-7. On combat end: update HP in character sheets, clear `## Active Combat`, `push_stats.py --turn-clear`, narrate aftermath, send XP summary, run `tracker.py -c <campaign> clear` (ends encounter conditions and round-long effects; minute/hour effects, exhaustion and petrification stay).
+5. Save STATE_JSON to `state.md` under `## Active Combat`, with a `Fallen:` line beneath it. Add each creature to `Fallen` the turn it drops to 0 HP, and leave it out of any later `combat.py init`.
+6. Step through turns using the per-turn sequence (in SKILL.md Active DM Mode). If two rounds or three turns pass with no attack, damage or hostile action, the fight is over: go to step 7.
+7. On combat end (every enemy fallen, fled or surrendered, or the fight went quiet): update HP in character sheets, clear `## Active Combat`, `push_stats.py --turn-clear`, narrate aftermath, send XP summary, run `tracker.py -c <campaign> clear` (ends encounter conditions and round-long effects; minute/hour effects, exhaustion and petrification stay).
 
 **XP awards** go in the final display send:
 ```bash

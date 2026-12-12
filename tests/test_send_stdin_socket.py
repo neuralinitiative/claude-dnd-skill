@@ -28,7 +28,7 @@ def _run_with_socket_stdin(args: list[str], body: bytes = b"") -> tuple[subproce
         try:
             proc = subprocess.run(
                 [sys.executable, str(SEND), *args], stdin=theirs,
-                capture_output=True, timeout=LIMIT, encoding="utf-8",
+                capture_output=True, timeout=LIMIT, encoding="utf-8", errors="replace",
             )
         except subprocess.TimeoutExpired:
             raise AssertionError(f"send.py {' '.join(args)} hung on a socket stdin")
@@ -60,14 +60,14 @@ class PipeStdinTest(unittest.TestCase):
     def test_heredoc_body_still_flows(self):
         proc = subprocess.run(
             [sys.executable, str(SEND), "--npc", "Garrick"], input="Close the door.\n",
-            capture_output=True, timeout=LIMIT, encoding="utf-8",
+            capture_output=True, timeout=LIMIT, encoding="utf-8", errors="replace",
         )
         self.assertNotIn("requires a text body", proc.stderr)
 
     def test_empty_pipe_with_content_flag_aborts(self):
         proc = subprocess.run(
             [sys.executable, str(SEND), "--npc", "Garrick"], input="",
-            capture_output=True, timeout=LIMIT, encoding="utf-8",
+            capture_output=True, timeout=LIMIT, encoding="utf-8", errors="replace",
         )
         self.assertEqual(proc.returncode, 2)
 

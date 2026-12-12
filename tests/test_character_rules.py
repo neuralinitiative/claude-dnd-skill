@@ -207,6 +207,39 @@ class LevelUpChoiceTests(unittest.TestCase):
         self.assertIn("+1 max HP for the 1 earlier level", r.stdout)
 
 
+class LevelUpHitPointTests(unittest.TestCase):
+    """Levelling up raises the maximum; it does not heal.
+
+    A character at 0 HP who reached the XP threshold mid-fight came back at
+    full HP when the sheet took the new maximum as the current value.
+    """
+
+    def test_current_rises_by_the_gain(self):
+        self.assertEqual(character.hp_after_level(9, 12, 8), (17, 20))
+
+    def test_zero_stays_zero(self):
+        self.assertEqual(character.hp_after_level(0, 25, 10), (0, 35))
+
+    def test_never_above_the_new_maximum(self):
+        self.assertEqual(character.hp_after_level(30, 25, 4), (29, 29))
+
+    def test_cli_prints_the_new_current_and_max(self):
+        r = cli("levelup", "--class", "fighter", "--from", "4", "--hp-roll", "6",
+                "--con-mod", "2", "--hp", "0", "--max-hp", "36")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("HP: 0/36 → 0/44", r.stdout)
+        self.assertIn("still down", r.stdout)
+
+    def test_cli_counts_retroactive_con_hp_in_the_maximum(self):
+        r = cli("levelup", "--class", "fighter", "--from", "4", "--hp-roll", "6",
+                "--con-mod", "3", "--con-mod-before", "2", "--hp", "20", "--max-hp", "36")
+        self.assertIn("HP: 20/36 → 33/49", r.stdout)
+
+    def test_cli_states_the_rule_without_hp(self):
+        r = cli("levelup", "--class", "fighter", "--from", "1", "--con-mod", "2")
+        self.assertIn("a character at 0 HP stays at 0", r.stdout)
+
+
 class ClassOptionDataTests(unittest.TestCase):
     """The option records the level-up prompt names come from the dataset."""
 

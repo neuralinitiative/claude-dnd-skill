@@ -30,10 +30,12 @@ Usage:
 
     python3 character.py levelup --class fighter --from 1 --to 2 \\
         --hp-roll 6 --con-mod 2 [--con-mod-before 1] [--subclass champion] \\
-        [--ruleset 2014|2024]
+        [--hp 0 --max-hp 25] [--ruleset 2014|2024]
         Also lists the choices the new level owes: an Ability Score
         Improvement, the subclass, invocations, a pact boon, a fighting style,
-        and HP owed retroactively when the CON modifier rose.
+        and HP owed retroactively when the CON modifier rose. With --hp and
+        --max-hp it prints the new current/max: current rises by the gain,
+        and a character at 0 HP stays at 0.
 
     python3 character.py hitdie --die d10 --con-mod 2 --hp 9 --max-hp 20 \\
         --remaining 3 [--count 2] [--ruleset 2014|2024 | -c <campaign>]
@@ -585,6 +587,19 @@ def _ruleset_from(args: list) -> str:
     return "2014"
 
 
+def hp_after_level(current: int, max_hp: int, gain: int) -> tuple[int, int]:
+    """(current, max) after a level's max-HP gain.
+
+    Current HP rises by the gain, capped at the new maximum. A character at
+    0 HP stays at 0: levelling up raises the ceiling, it does not heal, and a
+    dying or stable character is still down.
+    """
+    new_max = max(1, max_hp + gain)
+    if current <= 0:
+        return 0, new_max
+    return min(new_max, current + max(0, gain)), new_max
+
+
 def do_levelup(args: list[str]):
     cls = args[args.index("--class") + 1].lower() if "--class" in args else "fighter"
     from_lvl = int(args[args.index("--from") + 1]) if "--from" in args else 1
@@ -607,14 +622,25 @@ def do_levelup(args: list[str]):
         hp_gained = hp_roll + con_mod_val
         print(f"  HP gained: d{hd}({hp_roll}) + CON({fmt(con_mod_val)}) = {hp_gained}")
     else:
-        avg = (hd // 2 + 1) + con_mod_val
-        print(f"  HP gained (avg): {avg}  ({hd//2+1} + CON {fmt(con_mod_val)})")
+        hp_gained = (hd // 2 + 1) + con_mod_val
+        print(f"  HP gained (avg): {hp_gained}  ({hd//2+1} + CON {fmt(con_mod_val)})")
 
+    max_gain = hp_gained
     if con_before is not None and con_before != con_mod_val:
         owed = retro_hp(con_before, con_mod_val, from_lvl)
+        max_gain += owed
         print(f"  CON modifier {fmt(con_before)} → {fmt(con_mod_val)}: "
               f"{fmt(owed)} max HP for the {from_lvl} earlier level"
               f"{'s' if from_lvl != 1 else ''} as well")
+
+    if "--hp" in args and "--max-hp" in args:
+        cur = int(args[args.index("--hp") + 1])
+        old_max = int(args[args.index("--max-hp") + 1])
+        new_cur, new_max = hp_after_level(cur, old_max, max_gain)
+        print(f"  HP: {cur}/{old_max} → {new_cur}/{new_max}"
+              + ("  (at 0 HP: still down, levelling up heals nothing)" if cur <= 0 else ""))
+    else:
+        print("  Current HP rises by the same amount (never to full); a character at 0 HP stays at 0.")
 
     print(f"  XP threshold for level {to_lvl}: {XP_THRESHOLDS.get(to_lvl, 'MAX')}")
 
