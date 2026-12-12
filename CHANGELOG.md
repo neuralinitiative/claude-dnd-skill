@@ -10,7 +10,70 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
-### Added
+## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
+
+Two reported defects, one deadline and a set of table rules, released together
+so an existing install updates once. Each script change carries a test that
+fails with the defect put back; the table rules are prose the DM follows, so
+their guard is on the prose and on the template sections it writes to.
+
+### Fixed — narration audio stops on December 18 (#89 — @xelA31B)
+
+Google shuts down `gemini-2.5-flash-preview-tts` on 2026-12-18, after which
+every read-aloud request fails. The default is now `gemini-3.8-flash-tts`. The
+rename alone would not have been enough: called live, the old model answers
+`audio/L16` and both 3.8 models answer `audio/wav`, a complete RIFF file, while
+the player and the clip cache expect bare 24 kHz mono 16-bit PCM. `tts.py` now
+unwraps a WAV to its data chunk, passes bare PCM through, and refuses any other
+sample format instead of playing noise. Clips cached from the old model are not
+reused, because the cache key already includes the model.
+
+### Fixed — a text-less `send.py` call hung the table (#88 — @FearedRelics)
+
+Under Claude Code, a script's stdin is a socket that is neither a terminal nor
+ever closed. `send.py` took any non-terminal stdin for a pipe that would end and
+read it to EOF, so a bare `--xp-award`, `--inspiration-spend` or
+`--milestone-award` never returned and the table sat silent until the command
+timed out; a content flag with its body forgotten hung the same way. A pipe,
+heredoc or redirected file is still read in full. Anything else is read only for
+what arrives within a short wait, so a bare award returns at once and a missing
+body ends in the existing "requires a text body" abort.
+
+### Fixed — levelling up healed a character at 0 HP
+
+`/dm:dnd level up` left current HP to the DM, and a sheet that took the new
+maximum as the current value brought a dying or stable character back at full
+health. The procedure now states the rule, and `character.py levelup` takes
+`--hp <current> --max-hp <max>` and prints the new pair: current rises by the
+HP gained (including HP owed for a raised CON modifier), never past the new
+maximum, and a character at 0 HP stays at 0.
+
+### Added — fights that end, and a record that keeps up with play
+
+Rules in `SKILL.md` and `SKILL-commands.md` for ways a campaign drifts while
+every script works:
+
+- **A fight ends when it is over.** Two rounds or three turns with no attack,
+  damage or hostile action end it through the combat-end step, so an abandoned
+  `## Active Combat` no longer ticks round effects into later scenes.
+- **The fallen stay down.** A creature dropped to 0 HP goes on a `Fallen:` line
+  under `## Active Combat`, does not return without a reason in the fiction,
+  and is left out of the next `combat.py init`.
+- **A character at 0 HP does not act**, beyond the death save.
+- **The aftermath gets room.** No new hostile group in the two beats after a
+  fight unless the fiction already set one up.
+- **A hit you narrate is a hit you rolled**, with its damage roll and the PC's
+  new HP in the same turn.
+- **Quests change the turn they change**, and the continuity micro-save now
+  writes each PC's current HP to their sheet and brings `## Active Quests` up
+  to date.
+- **NPC looks are read before they are described**, not only their dialogue.
+- **A new character is tied into the story** at creation: one thread from
+  `world.md` that fits their pillar, background or class, written to
+  `Active hooks` and `## Open Threads & Rumours`, surfacing in their first
+  session.
+
+### Added — companions played by their own subagent (#84 — @StepC4)
 - **Companions played by their own subagent.** An NPC who joins the party (`/dm:dnd companion add <name>`) is now
   played by a dedicated `companion` agent (`agents/companion.md`) that sees only the companion's sheet and what it
   perceives — never the DM's secrets. It answers with what it says, attempts, privately thinks, how its opinion
