@@ -47,8 +47,9 @@ with no setup required. This is the recommended mode for home and trusted networ
 - A plain HTTP server starts on `:8080` so devices can download `cert.pem`
 - Full per-platform install instructions are printed to the CLI (iOS, Android, Mac)
 
-In LAN mode a token is generated and stored at `.token`. The `send.py` and `push_stats.py`
-scripts read this file automatically.
+In LAN mode a token is generated and stored at `.token`. `send.py`, `push_stats.py` and
+`autorun_wait.py` send it whenever that file exists. A localhost-mode server checks no token,
+so they also work when there is none.
 
 ### 3. Open the browser tab
 
@@ -183,7 +184,7 @@ When a round-based effect expires naturally (reaches 0 on turn advance), the dis
 
 ### Player input panel (autorun mode)
 
-When autorun is enabled, a collapsible input panel appears at the bottom of the display. Players on any device can submit their action before their turn with a **one-tap send** (no separate stage/ready step), and a status strip tracks the turn — *Your move → Sending… → Sent → ✓ The DM has your move → narrating*. The `✓ The DM has your move` toast fires when `check_input.py` actually drains the action off the queue (POST `/queue/consumed`), not just when it's staged. A pie-clock countdown shows the remaining wait window; the queued action is picked up automatically by `check_input.py` at turn start.
+When autorun is enabled, a collapsible input panel appears at the bottom of the display. Players on any device can submit their action before their turn with a **one-tap send** (no separate stage/ready step), and a status strip tracks the turn — *Your move → Sending… → Sent → ✓ The DM has your move → narrating*. The `✓ The DM has your move` toast fires when the autorun wait (`autorun_wait.py`) actually takes the action off the queue (POST `/queue/consumed`), not just when it's staged. A pie-clock countdown shows the remaining wait window; the queued action is picked up automatically by `check_input.py` at turn start.
 
 Device approval defaults to trusting any LAN device; set `DND_REQUIRE_APPROVAL=1` to restore the approve/deny gate.
 
