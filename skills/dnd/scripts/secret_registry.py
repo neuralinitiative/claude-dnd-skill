@@ -27,9 +27,10 @@ secrets.md format (field labels stay in English; content in the table's language
 
   ## Revealed / public      <- entries here are common knowledge and skipped
 
-Names match loosely: case, accents and punctuation are ignored, and a shorter
-name matches a longer one when all its words appear in it ("Orrin" matches
-"Orrin Vale").
+Names must match exactly, ignoring only case, accents and punctuation. Pass
+--present the names as the registry writes them. A partial match ("Mara" vs
+"Mara's father", "Captain" vs "Captain Ilse Tarrow") never counts as knowing:
+the person is listed as not knowing, flagged `possibly listed as "...", check`.
 """
 from __future__ import annotations
 
@@ -58,17 +59,33 @@ _ENTRY_SEP_RE = re.compile(r"\s+[—–-]\s+")
 _NONE_RE = re.compile(r"^[\s*_]*(none|nobody|aucun|aucune|personne|—|-)?[\s*_.]*$", re.I)
 
 
-def _norm_words(name: str) -> frozenset:
+def _norm_words(name: str) -> tuple:
     s = unicodedata.normalize("NFKD", name)
     s = "".join(c for c in s if not unicodedata.combining(c)).casefold()
-    return frozenset(w for w in re.split(r"[^\w]+", s) if w)
+    return tuple(w for w in re.split(r"[^\w]+", s) if w)
+
+
+def match_kind(a: str, b: str):
+    """'exact' when both names are the same words after case/accent/punctuation
+    normalizing; 'partial' when one name's words are all in the other ('Mara' vs
+    "Mara's father", 'Captain' vs 'Captain Ilse Tarrow'); otherwise None.
+
+    Only an exact match counts as the same person. A partial match is never
+    taken as "knows": that answer silences the brief, so a guess must err the
+    other way and be shown to the DM instead."""
+    wa, wb = _norm_words(a), _norm_words(b)
+    if not wa or not wb:
+        return None
+    if wa == wb:
+        return "exact"
+    sa, sb = set(wa), set(wb)
+    if sa <= sb or sb <= sa:
+        return "partial"
+    return None
 
 
 def names_match(a: str, b: str) -> bool:
-    wa, wb = _norm_words(a), _norm_words(b)
-    if not wa or not wb:
-        return False
-    return wa <= wb or wb <= wa
+    return match_kind(a, b) == "exact"
 
 
 def split_people(value: str) -> list[tuple[str, str]]:
@@ -134,10 +151,22 @@ def parse(text: str) -> list[dict]:
 
 
 def _find(person: str, people: list[tuple[str, str]]):
+    """(exact (name, detail) or None, [names that only partially match])."""
+    partial = []
     for name, detail in people:
-        if names_match(person, name):
-            return name, detail
-    return None
+        kind = match_kind(person, name)
+        if kind == "exact":
+            return (name, detail), []
+        if kind == "partial":
+            partial.append(name)
+    return None, partial
+
+
+def _flag(person: str, partial: list[str]) -> str:
+    if not partial:
+        return person
+    listed = " / ".join(f'"{n}"' for n in partial)
+    return f"{person} (possibly listed as {listed}, check)"
 
 
 def brief(entries: list[dict], present: list[str], show_all: bool = False) -> str:
@@ -145,15 +174,17 @@ def brief(entries: list[dict], present: list[str], show_all: bool = False) -> st
     for e in entries:
         unaware, suspects, forbidden = [], [], []
         for p in present:
-            if _find(p, e["known_people"]):
+            known, known_partial = _find(p, e["known_people"])
+            if known:
                 continue
-            s = _find(p, e["suspected_people"])
-            if s:
-                suspects.append(f"{p} {s[1]}".strip())
+            sus, sus_partial = _find(p, e["suspected_people"])
+            if sus:
+                suspects.append(f"{_flag(p, known_partial)} {sus[1]}".strip())
             else:
-                unaware.append(p)
-            if _find(p, e["forbidden_people"]):
-                forbidden.append(p)
+                unaware.append(_flag(p, known_partial + sus_partial))
+            bad, bad_partial = _find(p, e["forbidden_people"])
+            if bad or bad_partial:
+                forbidden.append(_flag(p, bad_partial))
         if not (unaware or suspects or show_all):
             continue
         head = f"{e['id']}" + (f" — {e['label']}" if e["label"] else "")

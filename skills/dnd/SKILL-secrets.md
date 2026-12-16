@@ -50,6 +50,11 @@ perceive. It also prints who only suspects it, and who must not learn it along w
 do. List every named NPC and companion in the scene; PCs can be left out unless a PC secret is hidden from
 another PC.
 
+Pass names exactly as the registry writes them (case, accents and punctuation don't matter). Only an exact
+match counts as knowing. A partial one ("Mara" for "Mara's father", "Captain" for "Captain Ilse Tarrow") is
+listed as **not** knowing, flagged `possibly listed as "...", check`: look at the entry, and if it is the same
+person, run the brief again with the registry's spelling.
+
 Run it:
 - **at load**, for the scene the session opens on, next to `graph scene-context`;
 - **every time the cast of a scene changes**: a new location, an NPC joining or leaving the conversation,
