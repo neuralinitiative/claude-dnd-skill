@@ -181,6 +181,8 @@ When a round-based effect expires naturally (reaches 0 on turn advance), the dis
 
 **Headless fallback:** if the display is not running, use `tracker.py effect start/end/tick` — effects persist in `tracker.json` and expiry warnings print to terminal.
 
+**What the scripts post:** `tracker.py` posts nothing to the feed (effects get there through the `send.py` flags above), only the condition list to the sidebar. `calendar.py` posts the new date (`📅 …`) after `advance`, `rest`, `set` and `time`; if the display is down or doesn't answer within 3 seconds, the command carries on without it.
+
 ### Player input panel (autorun mode)
 
 When autorun is enabled, a collapsible input panel appears at the bottom of the display. Players on any device can submit their action before their turn with a **one-tap send** (no separate stage/ready step), and a status strip tracks the turn — *Your move → Sending… → Sent → ✓ The DM has your move → narrating*. The `✓ The DM has your move` toast fires when `check_input.py` actually drains the action off the queue (POST `/queue/consumed`), not just when it's staged. A pie-clock countdown shows the remaining wait window; the queued action is picked up automatically by `check_input.py` at turn start.
