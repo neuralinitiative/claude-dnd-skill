@@ -10,6 +10,15 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Added
+- **Character files written in Obsidian render cleanly on the phone's Sheet tab.** The display's markdown
+  renderer showed Obsidian syntax as clutter: a YAML frontmatter block became two rules around a run-on line of
+  keys, block IDs (` ^some-id`) showed as text, and a `[[target|label]]` link showed its brackets and target,
+  with its `|` splitting a table row into an extra cell. Frontmatter is now dropped, block IDs are hidden, and a
+  wikilink or embed shows only its label as plain text, never a link (`[[target#Heading]]` → *Heading*,
+  `[[folder/target]]` → *target*). Numbered lists (keeping their numbers), `>` quotes and callouts render as lists
+  and quotes instead of running into one paragraph. Plain markdown files need no change.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together

@@ -194,6 +194,8 @@ Enable autorun:
 
 **Player Settings (phone):** each device has a Settings view with a **Text Size** stepper (per-browser font scaling, anti-FOUC), a **Narration** length slider (250–2500 words → `POST /narration-pref`, surfaced to the DM as a `[[Narration length…]]` directive), and — when the device is bound to a PC — a **Rolls** toggle that flips that character between players-roll and DM-auto-roll (`POST /roll-pref`, surfaced as a `[[<Char> roll mode: …]]` directive). See the main README's [Dice & Roll Handling](../../../README.md#dice--roll-handling).
 
+**Sheet tab (phone):** a phone bound to a character (`?char=<Name>`) shows that character's file (`GET /character/<name>`) as formatted text: headings, bold and italic, bullet and numbered lists, `>` quotes and pipe tables. A character file kept in an [Obsidian](https://obsidian.md) vault renders cleanly too: a leading YAML frontmatter block is dropped, trailing block IDs (` ^some-id`) are hidden, and `[[wikilinks]]` show only their label, as plain dotted-underlined text, never a link (`[[target|label]]` → *label*, `[[target#Heading]]` → *Heading*, `[[folder/target]]` or `[[target#^block]]` → *target*; an embed `![[portrait.png]]` → *portrait.png*). A `|` inside a wikilink doesn't split a table cell, and a callout (`> [!note] Title`) shows as a quote headed *Title*. None of it is required: plain markdown files need no change.
+
 ### DM Help button
 
 The ◈ button in the top-right corner fires a one-shot hint from `dm_help.py` — a single `--tutor` block appears in the feed with a tactical suggestion for the current situation. This is separate from tutor mode (`/dnd tutor on`) which appends hints to every response.

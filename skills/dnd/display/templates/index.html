@@ -2178,6 +2178,21 @@
     font-weight: 700;
   }
   body.input-only #cp-body tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
+  /* Numbered lists and quotes from _renderMarkdown. The bullet glyph above is
+     for <ul> items; an <ol> item shows its number instead. */
+  body.input-only #cp-body ol { padding-left: 22px; margin: 4px 0 10px; }
+  body.input-only #cp-body ol > li { padding-left: 2px; }
+  body.input-only #cp-body ol > li::before { content: none; }
+  body.input-only #cp-body blockquote {
+    margin: 8px 0 12px;
+    padding: 6px 12px;
+    border-left: 3px solid rgba(180,140,60,0.55);
+    color: #b8a26a;
+    font-style: italic;
+  }
+  /* An Obsidian [[wikilink]] renders as its label in plain text (_renderMarkdown):
+     a dotted underline marks it as the name of another note, but it is never a link. */
+  .wl { text-decoration: underline dotted rgba(220,185,100,0.55); text-underline-offset: 3px; }
 
   /* Notification dot on the Roll tab when an unresolved DM request targets us. */
   body.input-only .dp-tab.has-request::after {
@@ -8156,16 +8171,52 @@ async function _loadCharacterSheet() {
 
 // Minimal markdown → HTML for character sheets. Supports the subset used in
 // the campaign template: # ## ### headers, **bold**, *italic*, - bullet lists,
-// and GitHub-style pipe tables. Not a full CommonMark implementation; deliberately
-// small so we don't drag in a dependency for one read-only viewer.
+// numbered lists, > quotes and GitHub-style pipe tables. Not a full CommonMark
+// implementation; deliberately small so we don't drag in a dependency for one
+// read-only viewer. Files kept in an Obsidian vault render cleanly too: YAML
+// frontmatter is dropped, trailing block IDs (" ^id") are hidden,
+// [[wikilinks]] and ![[embeds]] show only their label, as plain text
+// (span.wl), never as a link, since the sheet has nowhere to link to, and a
+// callout ("> [!note] Title") shows its title without the marker.
+function _wikiLabel(inner) {
+  const bar = inner.indexOf('|');
+  if (bar >= 0) {
+    const label = inner.slice(bar + 1).trim();
+    if (label) return label;                                      // [[note|label]] → label
+    inner = inner.slice(0, bar);                                  // [[note|]] → as [[note]]
+  }
+  const hash = inner.lastIndexOf('#');
+  const after = hash >= 0 ? inner.slice(hash + 1).trim() : '';
+  if (after && !after.startsWith('^')) return after;              // [[note#Heading]] → Heading
+  // [[folder/note]], [[note#^block]] → the file's basename; [[#^block]] → block
+  const base = inner.split('#')[0].split('/').pop().replace(/\.md$/i, '').trim();
+  return base || after.replace(/^\^/, '');
+}
+
 function _renderMarkdown(md) {
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const inline = (s) => esc(s)
+    .replace(/!?\[\[([^\[\]\n]+?)\]\]/g, (_, inner) => `<span class="wl">${_wikiLabel(inner)}</span>`)
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>')
     .replace(/(^|[\s(])_([^_\n]+)_/g, '$1<em>$2</em>');
 
-  const lines = md.replace(/\r\n/g, '\n').split('\n');
+  let lines = md.replace(/\r\n/g, '\n').split('\n');
+  // YAML frontmatter (Obsidian properties): a leading "---" line up to and
+  // including the next "---" line is metadata, not part of the sheet, when
+  // every line between is YAML-shaped ("key: value", "- item", indented).
+  // Otherwise the first "---" is an ordinary rule.
+  if (lines.length && lines[0].trim() === '---') {
+    const end = lines.findIndex((l, k) => k > 0 && l.trim() === '---');
+    const yaml = (l) => /^(\s*$|\s+\S|\s*-\s|[A-Za-z0-9_][\w .-]*:(\s|$))/.test(l);
+    if (end > 0 && lines.slice(1, end).every(yaml)) lines = lines.slice(end + 1);
+  }
+  // Obsidian block IDs (" ^some-id" at the end of a line, or "^some-id" alone
+  // on the line below) are link anchors, not text. An ID needs a letter or a
+  // dash, so a power such as "10 ft ^2" stays.
+  const idLine = /^\s*\^(?=[A-Za-z0-9-]*[A-Za-z-])[A-Za-z0-9-]+\s*$/;
+  const idTail = /\s\^(?=[A-Za-z0-9-]*[A-Za-z-])[A-Za-z0-9-]+\s*$/;
+  lines = lines.map(l => idLine.test(l) ? '' : l.replace(idTail, ''));
   const out = [];
   let i = 0;
   while (i < lines.length) {
@@ -8177,7 +8228,8 @@ function _renderMarkdown(md) {
     if (/^---+\s*$/.test(line)) { out.push('<hr>'); i++; continue; }
     // Table — header row followed by separator row of dashes/pipes.
     if (line.includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}.*\|/.test(lines[i+1])) {
-      const cells = (s) => s.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map(c => c.trim());
+      // A | inside [[…]] is a wikilink's label bar, not a cell border.
+      const cells = (s) => s.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split(/\|(?![^\[]*\]\])/).map(c => c.trim());
       const head = cells(line);
       const rows = [];
       i += 2;
@@ -8198,13 +8250,47 @@ function _renderMarkdown(md) {
       out.push('<ul>' + items.map(t => `<li>${t}</li>`).join('') + '</ul>');
       continue;
     }
+    // Numbered list. Indented bullets under a step stay inside that step, and
+    // a list cut in two (a blank line between steps) continues from its first
+    // step's number instead of starting again at 1.
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const first = parseInt(line, 10);
+      const items = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        let item = inline(lines[i].replace(/^\s*\d+\.\s+/, ''));
+        i++;
+        const sub = [];
+        while (i < lines.length && /^\s+-\s+/.test(lines[i])) {
+          sub.push(inline(lines[i].replace(/^\s*-\s+/, '')));
+          i++;
+        }
+        if (sub.length) item += '<ul>' + sub.map(t => `<li>${t}</li>`).join('') + '</ul>';
+        items.push(item);
+      }
+      out.push((first > 1 ? `<ol start="${first}">` : '<ol>') + items.map(t => `<li>${t}</li>`).join('') + '</ol>');
+      continue;
+    }
+    // Blockquote: consecutive > lines, one line each (a bare > is a blank line).
+    // An Obsidian callout ("> [!note] Title") shows its title, not its marker.
+    if (/^\s*>/.test(line)) {
+      const q = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) {
+        q.push(lines[i].replace(/^\s*>\s?/, ''));
+        i++;
+      }
+      const callout = /^\[![\w-]+\][+-]?\s*(.*)$/.exec(q[0]);
+      if (callout) q[0] = callout[1] ? `**${callout[1]}**` : null;
+      out.push('<blockquote>' + q.filter(t => t !== null).map(inline).join('<br>') + '</blockquote>');
+      continue;
+    }
     // Blank line → paragraph break
     if (line.trim() === '') { i++; continue; }
     // Otherwise paragraph (collect consecutive non-blank, non-special lines)
     const para = [line];
     i++;
     while (i < lines.length && lines[i].trim() !== '' && !/^#{1,3}\s/.test(lines[i])
-           && !/^\s*-\s+/.test(lines[i]) && !lines[i].includes('|')
+           && !/^\s*-\s+/.test(lines[i]) && !lines[i].replace(/\[\[[^\]]*\]\]/g, '').includes('|')
+           && !/^\s*\d+\.\s+/.test(lines[i]) && !/^\s*>/.test(lines[i])
            && !/^---+\s*$/.test(lines[i])) {
       para.push(lines[i]); i++;
     }
