@@ -10,6 +10,15 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Fixed
+- **Narration that said "professional" or named a model vanished from the display.** The CLI-chrome filter
+  dropped any narration line that contained *Professional*, *Sonnet*, *Haiku*, *Opus* or *Claude Code*, even
+  inside another word, so "She is a professional", "an octopus" and "the bard recites a sonnet" never reached the
+  screen and nothing said why. Only the CLI's model/plan banner rows are dropped now, and only when they lead with a
+  model: a full id (`claude-opus-4-1-20250805`), `Claude Code v2.0.14`, a model with a point version (`Sonnet 4.5`),
+  or a model followed by its plan (`Opus 4 · Claude Max`). A plan word never leads such a row, so a list row like
+  `Professional · 2 gp/day` is narration too.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together
