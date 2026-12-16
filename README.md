@@ -422,6 +422,8 @@ Open the display URL in a browser, then choose how to show it:
 | **iPad / tablet** | Start with `--lan`, open `http://<your-ip>:5001` in Safari or Chrome; works in landscape |
 | **Second monitor** | Open `http://localhost:5001` in a browser window and drag it to the second display |
 
+On a TV or desktop screen the narration reads in a centred column about 60–65 characters wide, between the party sidebar and the corner column (clock, Phone button, settings); from 1100px wide the sidebar and clock text is 1.5× larger. Phones keep their own view. Details: [display README](skills/dnd/display/README.md#desktop-tv-layout).
+
 ### TLS / HTTPS (optional)
 
 HTTP is the default. Use `--tls` only when the network is public or untrusted. When `--tls` is passed to `start-display.sh`:

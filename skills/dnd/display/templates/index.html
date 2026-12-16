@@ -3609,6 +3609,163 @@
   body.input-only #phone-status.ps-sending{ opacity:.8; }
   body.input-only #phone-status.ps-resolving{ color:var(--e-accent, #FF7A2D); }
 </style>
+<style id="desktop-layout">
+  /* Full display (TV / desktop) layout: the narration in a column of reading
+     width between the party sidebar and the corner column, and larger side
+     text. The phone view (body.input-only) is untouched. The --dl-* geometry
+     is measured by _deskLayoutInit(); the fallbacks are the stock sizes. */
+
+  /* ── World clock: the time of day under the date ── */
+  #wc-time {
+    font-family: 'Cinzel', serif; font-size: 9px; letter-spacing: 1.5px;
+    color: rgba(220, 185, 100, 0.8); line-height: 1.5; margin-top: 1px;
+  }
+  #wc-time:first-letter { text-transform: uppercase; }
+  #wc-time:empty { display: none; }
+  :root[data-theme="light"] #wc-time { color: rgba(110, 75, 20, 0.9); }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme]) #wc-time { color: rgba(110, 75, 20, 0.9); }
+  }
+  :root[data-skin="editorial"] #wc-time {
+    font-family: 'Syne', sans-serif; font-weight: 700; font-size: 10px; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--e-ink); line-height: 1.6; }
+  /* A long date, time or season line wraps instead of widening the clock,
+     whose left edge sets the narration's right edge. All three are free text. */
+  body:not(.input-only) #world-clock #wc-date,
+  body:not(.input-only) #world-clock #wc-time,
+  body:not(.input-only) #world-clock #wc-sub { max-width: 22em; margin-left: auto; }
+
+  /* ── Narration box: its own scrolling area under the scene title, between
+     the party sidebar and the corner column, so nothing scrolls under
+     either. Lines fade out at its top and bottom edges instead of being cut;
+     that replaces the screen-wide #bottom-fade. ── */
+  :root { --dl-fade: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 20px), transparent 100%); }
+  body:not(.input-only) #bottom-fade { display: none; }
+  :root:not([data-skin="editorial"]) body:not(.input-only) #scene-indicator {
+    top: 30px;
+    left: calc(var(--dl-left, 224px) + (100vw - var(--dl-left, 224px) - var(--dl-right, 340px)) / 2);
+    transition: opacity 0.8s ease, left 0.4s ease;
+  }
+  :root:not([data-skin="editorial"]) body:not(.input-only) #text-scroll,
+  :root:not([data-skin="editorial"]) body:not(.input-only) #text-scroll.sidebar-hidden,
+  :root:not([data-skin="editorial"]) body:not(.input-only) #text-scroll.controls-hidden {
+    inset: auto;
+    top: 54px; bottom: 18px;
+    left: var(--dl-left, 224px); right: var(--dl-right, 340px);
+    padding: 6px 0 32px;
+    -webkit-mask-image: var(--dl-fade); mask-image: var(--dl-fade);
+    transition: left 0.4s ease, right 0.4s ease;
+  }
+  /* Reading measure: 27em holds about 60-65 characters a line, inside the
+     45-75 typography guides recommend (the old 820px held about 95). In em,
+     so it grows with the Text Size control. */
+  :root:not([data-skin="editorial"]) body:not(.input-only) #text-content { max-width: 27em; }
+  /* The party sidebar takes the width the narrower column frees up. */
+  :root:not([data-skin="editorial"]) body:not(.input-only) #sidebar { width: var(--dl-sb-w, 210px); }
+  :root:not([data-skin="editorial"]) body:not(.input-only) #sidebar.hidden { transform: translateX(-100%); }
+  /* The party-input panel and the "New" pill sit on the column's axis. The
+     panel keeps 300px, enough for its tabs and text box, on a narrow screen
+     such as an upright tablet, where the gap between the columns is less. */
+  :root:not([data-skin="editorial"]) body:not(.input-only) #input-panel {
+    left: calc(var(--dl-left, 224px) + (100vw - var(--dl-left, 224px) - var(--dl-right, 340px)) / 2);
+    bottom: 40px;
+    width: min(540px, max(300px, calc(100vw - var(--dl-left, 224px) - var(--dl-right, 340px) - 48px)));
+    transition: border-color 0.2s ease, left 0.4s ease;
+  }
+  :root:not([data-skin="editorial"]) body:not(.input-only) #text-scroll ~ #new-content-pill {
+    left: calc(var(--dl-left, 224px) + (100vw - var(--dl-left, 224px) - var(--dl-right, 340px)) / 2);
+    bottom: calc(var(--dl-ip-h, 40px) + 40px);
+  }
+
+  /* ── Corner column: clock, then the Phone button, then settings, spaced
+     evenly from their measured heights (the clock grows with its text). ── */
+  :root:not([data-skin="editorial"]) body:not(.input-only) #world-clock { top: 30px; right: 32px; }
+  :root:not([data-skin="editorial"]) body:not(.input-only) #wc-icon { margin-bottom: 6px; }
+  :root:not([data-skin="editorial"]) body:not(.input-only) #ruleset-badge { margin-top: 8px; }
+  :root:not([data-skin="editorial"]) body:not(.input-only) #phone-mode-btn { top: calc(var(--dl-wc-bottom, 84px) + 12px); right: 32px; }
+  :root:not([data-skin="editorial"]) body:not(.input-only) #audio-controls { top: var(--dl-ac-top, 138px); right: 32px; }
+
+  /* ── Light theme: the box itself is the parchment page. On #text-content
+     the card padded the text narrower than in the dark theme. ── */
+  :root[data-theme="light"]:not([data-skin="editorial"]) body:not(.input-only) #text-scroll {
+    background: radial-gradient(ellipse at 50% 0%, rgba(255,245,220,0.96), rgba(245,232,200,0.9) 70%, rgba(238,224,188,0.86));
+    border-radius: 2px; padding-left: 24px; padding-right: 24px;
+  }
+  :root[data-theme="light"]:not([data-skin="editorial"]) body:not(.input-only) #text-content {
+    background: none; border: 0; box-shadow: none; padding: 0;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme]):not([data-skin="editorial"]) body:not(.input-only) #text-scroll {
+      background: radial-gradient(ellipse at 50% 0%, rgba(255,245,220,0.96), rgba(245,232,200,0.9) 70%, rgba(238,224,188,0.86));
+      border-radius: 2px; padding-left: 24px; padding-right: 24px;
+    }
+    :root:not([data-theme]):not([data-skin="editorial"]) body:not(.input-only) #text-content {
+      background: none; border: 0; box-shadow: none; padding: 0;
+    }
+  }
+
+  /* ── Editorial: the same box and measure, between its party rail and the
+     clock / launcher rail (it filled the whole width before). ── */
+  :root[data-skin="editorial"] body:not(.input-only) #scene-indicator {
+    top: 30px;
+    left: calc(var(--dl-left, 252px) + (100vw - var(--dl-left, 252px) - var(--dl-right, 132px)) / 2); }
+  :root[data-skin="editorial"] body:not(.input-only) #text-scroll,
+  :root[data-skin="editorial"] body:not(.input-only) #text-scroll.sidebar-hidden,
+  :root[data-skin="editorial"] body:not(.input-only) #text-scroll.controls-hidden {
+    inset: auto; top: 58px; bottom: 18px;
+    left: var(--dl-left, 252px); right: var(--dl-right, 132px);
+    padding: 6px 0 32px;
+    -webkit-mask-image: var(--dl-fade); mask-image: var(--dl-fade);
+    transition: left 0.4s ease, right 0.4s ease; }
+  :root[data-skin="editorial"] body:not(.input-only) #text-content { max-width: 27em; margin: 0 auto; }
+  :root[data-skin="editorial"] body:not(.input-only) #sidebar { width: var(--dl-sb-w, 210px); }
+  :root[data-skin="editorial"] body:not(.input-only) #sidebar.hidden { transform: translateX(-100%); }
+  :root[data-skin="editorial"] body:not(.input-only) #text-scroll ~ #new-content-pill {
+    left: calc(var(--dl-left, 252px) + (100vw - var(--dl-left, 252px) - var(--dl-right, 132px)) / 2); }
+
+  /* ── Sidebar, clock and settings text at 1.5x, readable across the room.
+     Font sizes only; from 1100px wide, where the sidebar has room. ── */
+  @media (min-width: 1100px) {
+    body:not(.input-only) #sidebar-toggle { font-size: 13.5px; }
+    body:not(.input-only) #sidebar .sb-name { font-size: 18px; }
+    /* Editorial's display face is much wider: at 18px a long name runs under the class icon. */
+    :root[data-skin="editorial"] body:not(.input-only) #sidebar .sb-name { font-size: 14px; }
+    body:not(.input-only) #sidebar .sb-identity { font-size: 15px; }
+    body:not(.input-only) #sidebar .sb-label { font-size: 12px; }
+    body:not(.input-only) #sidebar .sb-hp-nums { font-size: 15px; }
+    body:not(.input-only) #sidebar .sb-hp-temp-row { font-size: 13.5px; }
+    body:not(.input-only) #sidebar .sb-xp-nums { font-size: 13.5px; }
+    body:not(.input-only) #sidebar .sb-quick-stats { font-size: 13.5px; }
+    body:not(.input-only) #sidebar .sb-condition-pill { font-size: 10.5px; }
+    body:not(.input-only) #sidebar .sb-concentrate { font-size: 12px; }
+    body:not(.input-only) #sidebar .sb-effect-pill { font-size: 13.5px; }
+    body:not(.input-only) #sidebar .sb-features { font-size: 13.5px; }
+    body:not(.input-only) #sidebar .sb-inspiration { font-size: 11.25px; }
+    body:not(.input-only) #sidebar .sb-milestone-label { font-size: 12px; }
+    body:not(.input-only) #sidebar .sb-milestone-count { font-size: 13.5px; }
+    body:not(.input-only) #sidebar .sb-slot-level { font-size: 10.5px; }
+    body:not(.input-only) #sidebar .sb-factions-header { font-size: 11.25px; }
+    body:not(.input-only) #sidebar .sb-faction-name { font-size: 13.5px; }
+    body:not(.input-only) #sidebar .sb-faction-standing { font-size: 11.25px; }
+    body:not(.input-only) #sidebar .sb-quests-header { font-size: 11.25px; }
+    body:not(.input-only) #sidebar .sb-quest-name { font-size: 13.5px; }
+    body:not(.input-only) #sidebar .sb-quest-status { font-size: 11.25px; }
+    body:not(.input-only) #sidebar .sb-turn-header { font-size: 12px; }
+    body:not(.input-only) #sidebar .sb-turn-item { font-size: 15px; }
+    body:not(.input-only) #sidebar .sb-turn-item.sb-turn-current::before { font-size: 10.5px; }
+    body:not(.input-only) #world-clock #wc-icon { font-size: 24px; }
+    body:not(.input-only) #world-clock #wc-date { font-size: 13.5px; }
+    body:not(.input-only) #world-clock #wc-time { font-size: 13.5px; }
+    :root[data-skin="editorial"] body:not(.input-only) #world-clock #wc-time { font-size: 12px; }
+    body:not(.input-only) #world-clock #wc-sub { font-size: 12px; }
+    body:not(.input-only) #world-clock #ruleset-badge { font-size: 12px; }
+    body:not(.input-only) #audio-controls .audio-label { font-size: 11.25px; }
+    body:not(.input-only) #audio-controls .speed-label { font-size: 11.25px; }
+    body:not(.input-only) #audio-controls .narrate-label { font-size: 11.25px; }
+    body:not(.input-only) #audio-controls .theme-label { font-size: 11.25px; }
+    body:not(.input-only) #audio-controls .ts-btn { font-size: 18px; }
+  }
+</style>
 </head>
 <body>
 
@@ -3641,6 +3798,7 @@
 <div id="world-clock">
   <div id="wc-icon">☀</div>
   <div id="wc-date"></div>
+  <div id="wc-time"></div>
   <div id="wc-sub"></div>
   <!-- Ruleset badge — '5e 2014' or '5e 2024'; populated from stats.ruleset -->
   <div id="ruleset-badge"></div>
@@ -7100,6 +7258,7 @@ function _effectiveTheme(theme) {
     document.documentElement.style.setProperty('--text-scale', String(scale));
     val.textContent = Math.round(scale * 100) + '%';
     try { localStorage.setItem('dnd-text-scale', String(scale)); } catch (_) {}
+    if (window._deskLayout) window._deskLayout();  // the column's width is in em
   }
   apply();
   dec.addEventListener('click', e => { e.stopPropagation(); scale = clamp(scale - STEP); apply(); });
@@ -7487,7 +7646,15 @@ function _reserveInputSpace() {
   // NB: don't use offsetParent for visibility here — it is always null for position:fixed elements.
   const rect = panel.getBoundingClientRect();
   if (rect.height === 0 || rect.top >= window.innerHeight) { scroll.style.paddingBottom = ''; return; }
-  const reserve = Math.round(window.innerHeight - rect.top) + 16;
+  // Measure against the log box, which on the full display ends above the
+  // viewport's foot. A panel off to the side, or one that starts at or above
+  // the log's top (the editorial side drawer, open or parked off-screen), is
+  // an overlay, not a footer: reserve nothing for it. A footer panel made
+  // tall by queued moves still gets its room.
+  const sr = scroll.getBoundingClientRect();
+  if (rect.left >= sr.right || rect.right <= sr.left || rect.left >= window.innerWidth
+      || rect.top <= sr.top) { scroll.style.paddingBottom = ''; return; }
+  const reserve = Math.round(Math.min(sr.bottom, window.innerHeight) - rect.top) + 24;
   scroll.style.paddingBottom = Math.max(40, reserve) + 'px';
 }
 
@@ -7623,6 +7790,7 @@ const _wcEl   = document.getElementById('world-clock');
 const _wcIcon = document.getElementById('wc-icon');
 const _wcDate = document.getElementById('wc-date');
 const _wcSub  = document.getElementById('wc-sub');
+const _wcTime = document.getElementById('wc-time');
 
 const TIME_ICONS = {
   dawn:    '🌅',
@@ -7664,6 +7832,7 @@ function updateWorldClock(wt) {
 
   _wcIcon.textContent = (weatherIcon || timeIcon);
   _wcDate.textContent = wt.date    || '';
+  _wcTime.textContent = wt.time    || '';
   _wcSub.textContent  = [wt.season, wt.day_name].filter(Boolean).join(' · ');
 
   _wcEl.classList.add('has-data');
@@ -7731,6 +7900,83 @@ if (_controlsBtn) {
   _controlsBtn.addEventListener('click', () => _setControlsVisible(!_controlsVisible));
   try { if (localStorage.getItem('dnd-controls-visible') === '0') _setControlsVisible(false); } catch (e) {}
 }
+
+// ── Desktop layout geometry (full display only) ─────────────────────────
+// The narration box sits between the party sidebar and the corner column
+// (clock, Phone button, settings). Their sizes depend on fonts, the clock's
+// content and the Text Size control, so they are measured, not hard-coded,
+// and handed to <style id="desktop-layout"> as --dl-* variables on <html>.
+(function _deskLayoutInit() {
+  const root = document.documentElement;
+  const $ = id => document.getElementById(id);
+  let raf = 0;
+  function measure() {
+    raf = 0;
+    if (document.body.classList.contains('input-only')) return;
+    const sb = $('sidebar'), wc = $('world-clock');
+    const sbOn = sb && sb.classList.contains('has-data') && !sb.classList.contains('hidden');
+    if (root.getAttribute('data-skin') === 'editorial') {
+      // Editorial: clear the clock and the launcher rail. The rail is measured
+      // by width, so an open drawer sliding it left does not reflow the text.
+      const rail = $('ed-rail');
+      let ml = innerWidth - (rail ? rail.offsetWidth : 110);
+      if (wc && wc.classList.contains('has-data')) ml = Math.min(ml, wc.getBoundingClientRect().left);
+      _sideColumns(Math.round(innerWidth - ml + 20), sbOn);
+      return;
+    }
+    // Corner column: clock bottom, 12px, Phone button, 12px, settings.
+    const pm = $('phone-mode-btn');
+    const wcBottom = wc && wc.classList.contains('has-data') ? wc.getBoundingClientRect().bottom : 40;
+    root.style.setProperty('--dl-wc-bottom', Math.round(wcBottom) + 'px');
+    let next = wcBottom + 12;
+    if (pm && getComputedStyle(pm).display !== 'none') next += pm.offsetHeight + 12;
+    root.style.setProperty('--dl-ac-top', Math.round(next) + 'px');
+    const ip = $('input-panel');
+    root.style.setProperty('--dl-ip-h', (ip ? ip.offsetHeight : 40) + 'px');
+    // Right edge: clear whichever corner element reaches furthest left.
+    // #journal-btn is optional: measured when the page has one.
+    let minLeft = innerWidth - 28;
+    ['world-clock', 'phone-mode-btn', 'audio-controls', 'journal-btn', 'dm-help-btn'].forEach(id => {
+      const el = $(id);
+      if (!el || getComputedStyle(el).display === 'none') return;
+      const r = el.getBoundingClientRect();
+      if (r.width && r.top < innerHeight) minLeft = Math.min(minLeft, r.left);
+    });
+    _sideColumns(Math.round(innerWidth - minLeft + 18), sbOn);
+  }
+  // The column is capped (#text-content max-width); the party sidebar takes
+  // what is left: viewport - right column - column - 24px gap - 24px air.
+  function _sideColumns(dlRight, sbOn) {
+    root.style.setProperty('--dl-right', dlRight + 'px');
+    const tc = $('text-content'), ts = $('text-scroll');
+    const textW = tc ? parseFloat(getComputedStyle(tc).maxWidth) || 540 : 540;
+    const tsCs = ts ? getComputedStyle(ts) : null;
+    const pad = tsCs ? (parseFloat(tsCs.paddingLeft) || 0) + (parseFloat(tsCs.paddingRight) || 0) : 0;
+    const sbW = Math.min(300, Math.max(210, Math.floor(innerWidth - dlRight - textW - pad - 48)));
+    root.style.setProperty('--dl-sb-w', sbW + 'px');
+    // Sidebar hidden: clear its "▶ Stats" toggle instead.
+    root.style.setProperty('--dl-left', (sbOn ? sbW + 24 : 124) + 'px');
+  }
+  function schedule() { if (!raf) raf = requestAnimationFrame(measure); }
+  window._deskLayout = schedule;
+  addEventListener('resize', schedule);
+  const mo = new MutationObserver(schedule);
+  ['sidebar', 'audio-controls', 'world-clock', 'input-panel'].forEach(id => {
+    const el = $(id);
+    if (el) mo.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
+  });
+  mo.observe(root, { attributes: true, attributeFilter: ['data-skin', 'data-theme'] });
+  // Theme on Auto: the OS switching light or dark changes the box's margins.
+  const scheme = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
+  if (scheme && scheme.addEventListener) scheme.addEventListener('change', schedule);
+  const ro = window.ResizeObserver ? new ResizeObserver(schedule) : null;
+  if (ro) ['world-clock', 'input-panel', 'audio-controls', 'sidebar'].forEach(id => { const el = $(id); if (el) ro.observe(el); });
+  // #phone-mode-btn is created later in init; pick it up once the page settles.
+  const late = () => { const pm = $('phone-mode-btn'); if (ro && pm) ro.observe(pm); schedule(); };
+  if (document.readyState === 'complete') setTimeout(late, 0); else addEventListener('load', late);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
+  schedule();
+})();
 
 // Toggle button becomes visible once sidebar has data (called from SSE handler)
 
