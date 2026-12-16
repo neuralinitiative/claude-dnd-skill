@@ -10,6 +10,15 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Fixed
+- **The phone's Sheet tab missed slug-named character files, and "9 m" read "9 m ft".** `/character/<name>` looked
+  only for `characters/<Name>.md`, so a sheet saved as `characters/ann-lee.md`, or moved to `characters/ann_lee.md`
+  by `npc_rename.py --type pc`, answered "No sheet found" on the phone. The route now tries the name as given, then
+  its slugs, in the campaign first and the global roster after, so a stale roster copy no longer wins over the
+  campaign's own sheet. The sheet modal added " ft" to every speed; it now adds it only to a bare number. Since more
+  sheets now reach the phone, character creation says that the player sees the file, and that secrets about a PC
+  belong in `state.md → ## DM Notes`.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together
