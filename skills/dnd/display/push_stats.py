@@ -51,9 +51,12 @@ Usage:
     python3 push_stats.py --player Flerb --inventory-add "Iron key"
     python3 push_stats.py --player Flerb --inventory-remove "Folded paper"
 
-    # Faction standings (party-wide):
-    python3 push_stats.py --factions '[{"name":"Pale Court","standing":"Suspicious"},{"name":"Merchant Guild","standing":"Friendly"}]'
+    # Faction standings (party-wide; "note" is optional):
+    python3 push_stats.py --factions '[{"name":"Pale Court","standing":"Suspicious"},{"name":"Merchant Guild","standing":"Friendly","note":"owes the party a favour"}]'
     python3 push_stats.py --factions '[]'   # clear all
+
+    # Quests (full replace; the optional "note" is the next step):
+    python3 push_stats.py --quests '[{"name":"The Missing Shipment","status":"active","note":"Ask the harbourmaster"}]'
 
     # Combat — set full turn order:
     python3 push_stats.py --turn-order '{"order":["Goblin 1","Flerb"],"current":"Goblin 1","round":1}'
@@ -169,9 +172,9 @@ def main() -> None:
     parser.add_argument("--sheet", metavar="JSON",
                         help='Full character sheet data: {"attacks":[...],"spells":{...},"features":[...],"inventory":[...]} (requires --player)')
     parser.add_argument("--factions", metavar="JSON",
-                        help='Party faction standings: [{"name":"Pale Court","standing":"Suspicious"},...]; [] clears')
+                        help='Party faction standings: [{"name":"Pale Court","standing":"Suspicious","note":"watching the docks"},...]; "note" is optional; [] clears')
     parser.add_argument("--quests", metavar="JSON",
-                        help='Quest tracker: [{"name":"The Ward-Points","status":"resolved"},{"name":"Vedra Ceth","status":"threat"},...]; [] clears. Status values: active, threat, resolved, failed')
+                        help='Quest tracker: [{"name":"The Ward-Points","status":"resolved"},{"name":"Vedra Ceth","status":"threat","note":"Find who paid his bail"},...]; [] clears. Status values: active, threat, resolved, failed; the optional "note" is the next step')
     parser.add_argument("--turn-order", metavar="JSON",
                         help='Full turn order JSON: {"order":[...],"current":"Name","round":1}')
     parser.add_argument("--turn-current", metavar="NAME",

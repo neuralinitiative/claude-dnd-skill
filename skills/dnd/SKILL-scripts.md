@@ -229,10 +229,14 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --player Flerb --slot-restore 
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --player Flerb --inventory-add "Iron key"
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --player Flerb --inventory-remove "Folded paper"
 
-# Faction standings (party-wide — REQUIRED at /dm:dnd load to show faction panel):
+# Faction standings (party-wide — REQUIRED at /dm:dnd load to show faction panel); "note" is optional:
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py \
-  --factions '[{"name":"Pale Court","standing":"Allied"},{"name":"Watch","standing":"Neutral"}]'
+  --factions '[{"name":"Pale Court","standing":"Allied"},{"name":"Watch","standing":"Neutral","note":"wants the curfew kept"}]'
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --factions '[]'   # clear all
+
+# Quests (full replace; "note" is the optional next step):
+python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py \
+  --quests '[{"name":"The Missing Shipment","status":"active","note":"Ask the harbourmaster"}]'
 
 # Combat turn order (on /dm:dnd combat start):
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --turn-order \

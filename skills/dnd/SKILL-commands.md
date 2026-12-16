@@ -182,15 +182,15 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
    ```json
    [{"name":"Pale Court","standing":"Allied"},{"name":"The Kept","standing":"Hostile"}]
    ```
-   `standing` values: `Allied`, `Friendly`, `Neutral`, `Suspicious`, `Hostile`. If the field is omitted, `dnd-display-app.py` defaults it to `"Neutral"` and logs a warning to stderr — but always include it explicitly. Map prose from `state.md` to exact values (e.g. "deep ally" → `"Allied"`, "active hostile" → `"Hostile"`). Use `[]` to clear.
+   `standing` values: `Allied`, `Friendly`, `Neutral`, `Suspicious`, `Hostile`. If the field is omitted, `dnd-display-app.py` defaults it to `"Neutral"` and logs a warning to stderr — but always include it explicitly. Map prose from `state.md` to exact values (e.g. "deep ally" → `"Allied"`, "active hostile" → `"Hostile"`). An optional `"note"` (one short line, e.g. `"owes the party a favour"`) shows under the faction's name; words after the value, in parentheses or after `;` `,` `:` or a dash (`"Suspicious (since the dock fire)"`, `"Suspicious - since the dock fire"`), show the same way. Use `[]` to clear.
 
    The faction panel only appears when at least one faction is present — do not skip this push.
 
    Quest JSON structure:
    ```json
-   [{"name":"The Missing Shipment","status":"resolved"},{"name":"Keth the Collector","status":"threat"}]
+   [{"name":"The Missing Shipment","status":"resolved"},{"name":"Keth the Collector","status":"threat","note":"Find who paid his bail"}]
    ```
-   Quest `status` values: `active` (amber), `threat` (red), `resolved` (green), `failed` (muted). Use `[]` to clear all quests:
+   Quest `status` values: `active` (amber), `threat` (red), `resolved` (green), `failed` (muted). An optional `"note"` is the next step, one short line shown under the quest's name; words after the status show the same way. The display lists threats first, then active quests, and folds resolved and failed ones under "Resolved (n)". Use `[]` to clear all quests:
    ```bash
    python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --quests '[...]'
    ```

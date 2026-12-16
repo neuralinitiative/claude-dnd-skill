@@ -170,7 +170,8 @@ The right sidebar tracks each party member in real time:
 - **Concentration** — purple italic label when active
 - **Timed effects** — green pills with live duration: `⧗ Web · 7 rnd` (rounds), `⧗ Disguise Self 1:45` (live countdown), `⧗ Hunter's Mark ∞` (indefinite)
 - **Combat turn order** — initiative tracker with current actor highlighted
-- **Factions** — party standings (Allied → Hostile)
+- **Factions** — one card per faction: the name, and its standing (Allied → Hostile) as a coloured badge and left rule; a note shows under the name
+- **Quests** — one card per quest, the whole name wrapped, its status as a badge and an optional `note` (the next step) under it. Threats come first, then active quests, then any other status; resolved and failed quests fold under **Resolved (n)**, which stays open across updates once opened
 
 Click any character's name to open the **full character sheet modal**: attacks, spells, features, inventory, with SRD lookup links on every spell and feature name.
 
