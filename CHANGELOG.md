@@ -10,6 +10,15 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Fixed
+- **Two DM sessions on one display no longer take turns stealing player moves.** Each
+  `autorun_wait.py` writes a fresh id to `.autorun-session`, and an older wait gives up when a newer
+  one replaces it. It used to give up silently, exactly like a timeout, so its DM restarted it at once
+  and knocked the other session out in turn. A replaced wait now prints
+  `[autorun] superseded by another DM loop` to stderr and exits 3, and `SKILL.md` tells the DM to stop
+  the wait and tell the player instead of restarting it. A replaced wait also leaves the queued action
+  and the waiting indicator to the newer wait instead of taking the action or hiding the countdown.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together

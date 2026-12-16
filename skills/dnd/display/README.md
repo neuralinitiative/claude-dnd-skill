@@ -87,7 +87,7 @@ to the sidebar on load.
 | Component | Role |
 |---|---|
 | `dnd-display-app.py` | Flask server — receives `send.py` POSTs, strips ANSI/TUI chrome, detects scene from keywords, pushes via SSE |
-| `autorun_wait.py` | Blocking wait for autorun mode — pure-python (TCC-safe), drives the turn loop between responses |
+| `autorun_wait.py` | Blocking wait for autorun mode — pure-python (TCC-safe), drives the turn loop between responses. One wait per display: a newer wait replaces the older one, which prints `[autorun] superseded by another DM loop` to stderr and exits 3 (for scripts; the DM's loop in SKILL.md goes by the line) |
 | `send.py` | Single pipeline for all display updates — narration, dice, NPC dialogue, stat changes, timed effects |
 | `push_stats.py` | Bulk stat pushes (party load, turn order, world time, factions) |
 | `check_input.py` | Drains the player input queue (autorun mode) — called at turn start |
