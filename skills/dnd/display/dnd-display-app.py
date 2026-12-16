@@ -1478,6 +1478,7 @@ def stats():
         return "", 204
 
     _effect_expire_events: list[dict] = []
+    removed: list = []
     with _stats_lock:
         if "players" in data:
             # replace_players=true wipes the list first — used on campaign load
@@ -1599,6 +1600,23 @@ def stats():
                         {k: v for k, v in incoming.items() if k not in _MUTATION_KEYS}
                     )
 
+        # remove_players drops just the named cards; every other card stays.
+        # The exact name wins; otherwise case and stray spaces are ignored, so a
+        # card pushed under a slightly wrong name can still be removed.
+        wanted_names = data.get("remove_players")
+        if isinstance(wanted_names, str):
+            wanted_names = [wanted_names]
+        if wanted_names and isinstance(wanted_names, list):
+            names = [p.get("name") for p in _current_stats.get("players", [])]
+            for wanted in wanted_names:
+                wanted = str(wanted)
+                hits = [n for n in names if n == wanted] or [
+                    n for n in names
+                    if str(n).strip().lower() == wanted.strip().lower()]
+                removed += [n for n in hits if n not in removed]
+            _current_stats["players"] = [
+                p for p in _current_stats.get("players", []) if p.get("name") not in removed]
+
         # turn_order replaces entirely (None = clear); also ticks round-based effects
         _effect_expire_events: list[dict] = []
         if "turn_order" in data:
@@ -1672,7 +1690,8 @@ def stats():
                 _autorun_cycle = None
         _broadcast({"autorun_waiting": bool(data["autorun_waiting"])})
         if not any(k in data for k in ("players", "turn_order", "world_time", "factions",
-                                        "quests", "replace_players", "sheet", "autorun_cycle")):
+                                        "quests", "replace_players", "remove_players", "sheet",
+                                        "autorun_cycle")):
             return "", 204
 
     if "autorun_cycle" in data:
@@ -1680,7 +1699,8 @@ def stats():
             _autorun_cycle = data["autorun_cycle"]
         _broadcast({"autorun_cycle": data["autorun_cycle"]})
         if not any(k in data for k in ("players", "turn_order", "world_time", "factions",
-                                        "replace_players", "sheet", "autorun_threshold")):
+                                        "replace_players", "remove_players", "sheet",
+                                        "autorun_threshold")):
             return "", 204
 
     if "autorun_threshold" in data:
@@ -1689,7 +1709,7 @@ def stats():
         _autorun_threshold = int(val) if val is not None else None
         _broadcast({"autorun_threshold": _autorun_threshold})
         if not any(k in data for k in ("players", "turn_order", "world_time", "factions",
-                                        "replace_players", "sheet")):
+                                        "replace_players", "remove_players", "sheet")):
             return "", 204
 
     # Write active campaign name so dm_help.py always reads the current campaign.
@@ -1724,7 +1744,8 @@ def stats():
             current = dict(_current_stats)
 
     _persist_stats()
-    _broadcast({"stats": current})
+    # Browsers merge incoming cards by name, so they are told which ones left.
+    _broadcast({"stats": current, **({"players_removed": removed} if removed else {})})
     # Broadcast any round-based effect expiries after the stats update
     for evt in _effect_expire_events:
         _broadcast({"effect_expired": evt})

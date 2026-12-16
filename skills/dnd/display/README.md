@@ -89,7 +89,7 @@ to the sidebar on load.
 | `dnd-display-app.py` | Flask server — receives `send.py` POSTs, strips ANSI/TUI chrome, detects scene from keywords, pushes via SSE |
 | `autorun_wait.py` | Blocking wait for autorun mode — pure-python (TCC-safe), drives the turn loop between responses |
 | `send.py` | Single pipeline for all display updates — narration, dice, NPC dialogue, stat changes, timed effects |
-| `push_stats.py` | Bulk stat pushes (party load, turn order, world time, factions) |
+| `push_stats.py` | Bulk stat pushes (party load, turn order, world time, factions); `--remove-player NAME` drops one card and leaves the others |
 | `check_input.py` | Drains the player input queue (autorun mode) — called at turn start |
 | `dm_help.py` | One-shot hint fired by the ◈ DM Help button on the display |
 | `audio.py` | Scans narration for SFX triggers; serves synthesized WAV files to browsers |

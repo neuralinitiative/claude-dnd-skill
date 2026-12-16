@@ -10,6 +10,14 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Added
+- **Remove one card from the display.** `push_stats.py --remove-player "<Name>"` (repeatable) drops that
+  party or companion card and leaves the others. The exact name wins; otherwise case and stray spaces
+  are ignored. Cards merge by name, so a companion who left,
+  or a card pushed under a wrong name, stayed for the whole session; the only ways out were
+  `--replace-players` or `--clear`, which drop every card. Open displays drop the card at once, without a
+  reload. `companion leave` now removes the companion's card.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together
