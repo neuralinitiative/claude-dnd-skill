@@ -373,6 +373,33 @@ def _staged_snapshot() -> dict:
     return {k: {"text": v["text"], "ready": v["ready"]} for k, v in _staged.items()}
 
 
+_queue_file_lock = threading.Lock()
+
+
+def _queue_append(content: str) -> None:
+    """Add lines to .input_queue, one entry per line.
+
+    Appending rather than overwriting keeps every entry that lands before the
+    DM drains the file: a phone roll and a typed action, or two fired actions.
+    The lock keeps two requests from writing at once and fusing their lines.
+    """
+    with _queue_file_lock, open(QUEUE_FILE, "a", encoding="utf-8") as f:
+        f.seek(0, os.SEEK_END)
+        f.write(("\n" if f.tell() else "") + content)
+
+
+def _mark_queued(names: list) -> list:
+    """Add names to the display's "Queued" indicator and return the full list.
+
+    The queue file is appended to, so names already waiting in it stay listed.
+    """
+    with _queue_status_lock:
+        for name in names:
+            if name not in _queue_status:
+                _queue_status.append(name)
+        return list(_queue_status)
+
+
 def _check_auto_trigger() -> None:
     """Move staged-and-ready actions into the DM-gated queue file (.input_queue).
 
@@ -395,16 +422,11 @@ def _check_auto_trigger() -> None:
         _staged.clear()
 
     try:
-        with open(QUEUE_FILE, "w", encoding="utf-8") as f:
-            f.write(content)
+        _queue_append(content)
     except Exception:
         char_names = []
 
-    if char_names:
-        with _queue_status_lock:
-            _queue_status.clear()
-            _queue_status.extend(char_names)
-    _broadcast({"staged_inputs": {}, "queue_status": list(char_names)})
+    _broadcast({"staged_inputs": {}, "queue_status": _mark_queued(char_names)})
 
 
 def _token_ok() -> bool:
@@ -2121,7 +2143,9 @@ def player_dice():
 
     Rolls server-side (secrets.randbelow → uniform, non-spoofable), broadcasts
     a dice-typed entry on the feed, and returns the result so the phone can
-    finish its slot-machine animation on the real value.
+    finish its slot-machine animation on the real value. A roll that answers
+    no pending /dice-request is also queued for the DM's turn loop as
+    `[<Character>] (roll): <text>`.
     """
     if not _token_ok():
         return "Forbidden", 403
@@ -2131,7 +2155,9 @@ def player_dice():
     spec      = str(data.get("spec", "1d20")).strip().lower()
     modifier  = int(data.get("modifier", 0) or 0)
     adv       = str(data.get("advantage", "normal")).strip().lower()
-    label     = re.sub(r"[`\\$]", "", str(data.get("label", ""))[:60]).strip()
+    label     = re.sub(r"[`\\$]", "", str(data.get("label", ""))[:60])
+    # No line breaks: the roll text can go into the DM's queue, one entry per line.
+    label     = re.sub(r"[\x00-\x1f\x7f]+", " ", label).strip()
     req_id    = str(data.get("request_id", "")).strip()[:24]
 
     m = re.fullmatch(r"(\d{1,2})d(\d{1,3})", spec)
@@ -2200,6 +2226,22 @@ def player_dice():
                         _dice_pending.pop(req_id, None)
     if pending_changed:
         _broadcast({"dice_pending": _dice_pending_snapshot()})
+
+    # A roll that answered a pending request already reaches the DM through
+    # the request's wait; only an unprompted roll goes to the DM's queue.
+    # The queued line goes into the DM's input, so it passes the checks a typed
+    # action passes. The roll is already rolled and on the feed, so a failed
+    # queue write must not turn it into an error on the phone.
+    with _stats_lock:
+        known = {p["name"] for p in _current_stats.get("players", [])}
+    if (not pending_changed and _char_ok(character, known)
+            and _device_ok(request.headers.get("X-DND-Device", ""), request.remote_addr) == "approved"):
+        try:
+            _queue_append(f"[{character}] (roll): {text}")
+        except OSError as e:
+            print(f"[dice] could not queue the roll for the DM: {e}", file=sys.stderr)
+        else:
+            _broadcast({"queue_status": _mark_queued([character])})
 
     return jsonify({
         "character": character,

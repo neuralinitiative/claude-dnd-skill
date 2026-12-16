@@ -10,6 +10,17 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Fixed
+- **A roll made on a phone reaches the DM in autorun.** `/player-input/dice` put the roll on the display
+  but not in `.input_queue`, which is all `check_input.py` and `autorun_wait.py` read, so an unprompted
+  roll never reached the DM's turn loop. It is now queued as `[<Char>] (roll): <text>`. A roll that
+  answers a pending `--dice-request` is not queued, since the DM is already waiting for it through that
+  request and would otherwise get it twice. Like a typed action, a roll is queued only for a party
+  member and, with `DND_REQUIRE_APPROVAL=1`, from an approved device, and line breaks in its label are
+  removed so it stays one line. The queue is appended to instead of overwritten, so a roll and a typed
+  action that land before the DM drains it are both kept, and the display's *Queued* indicator lists
+  every name waiting in it.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together
