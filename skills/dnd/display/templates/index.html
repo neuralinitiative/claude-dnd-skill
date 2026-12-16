@@ -7575,7 +7575,12 @@ const WEATHER_ICONS = {
 
 function updateWorldClock(wt) {
   if (!wt) return;
-  const timeKey    = (wt.time || '').toLowerCase();
+  // A descriptive time ("dawn, ~6am", "early evening") keys on its first word
+  // that names a time of day. "late" alone is night, but "late afternoon" is
+  // still the afternoon, so it counts only when no other word matches.
+  const timeWords  = (wt.time || '').toLowerCase().split(/[^a-z]+/);
+  const isTimeWord = w => w !== 'late' && Object.prototype.hasOwnProperty.call(TIME_ICONS, w);
+  const timeKey    = timeWords.find(isTimeWord) || (timeWords.includes('late') ? 'late' : '');
   const weatherKey = Object.keys(WEATHER_ICONS).find(k => (wt.weather||'').toLowerCase().includes(k)) || '';
 
   const timeIcon    = TIME_ICONS[timeKey]    || '☀';
