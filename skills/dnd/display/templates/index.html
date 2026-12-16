@@ -74,6 +74,12 @@
 <link rel="icon" type="image/png" sizes="32x32"  href="/icons/app_icon_32.png">
 <link rel="apple-touch-icon" sizes="180x180"      href="/icons/app_icon_180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/app_icon_192.png">
+<style id="spell-level-mark">
+  /* The level pushed with a sheet spell: a quieter suffix in the tag's own colour, every skin. */
+  .sm-spell-tag .sm-spell-lvl { font-size: 0.85em; opacity: 0.6; }
+  /* Vellum (no data-skin): IM Fell's old-style "2nd" reads as "and"; Cinzel, its label face, has lining figures. */
+  :root:not([data-skin]) .sm-spell-tag .sm-spell-lvl { font-family: 'Cinzel', serif; font-size: 0.75em; }
+</style>
 <style>
   /* IM Fell English draws U+0022 and U+0027 with the outline of a CLOSING
      curly quote, so a straight quote in narration ("Halt," he said) rendered
@@ -5869,6 +5875,33 @@ function openSheet(name) {
   }
 
   // Spells
+  // A spell is a plain name, or an object {name, level?, desc?} for a spell
+  // the SRD lacks (homebrew) or one the DM wants described their own way.
+  function _smSpellItem(s, cls) {
+    const obj = (s && typeof s === 'object') ? s : null;
+    const name = obj ? String(obj.name || '') : s;
+    if (!name) return null;   // nothing to show or look up (a mistyped "name" key)
+    const tag = document.createElement('span');
+    tag.className = cls;
+    tag.textContent = name;
+    tag.dataset.srdName = name; tag.dataset.srdCategory = 'spell';
+    // One reading of the level for the tag and the modal: a digit, '0' for a
+    // cantrip, from 2, "2", "2nd" or "cantrip"; '' when there is none to read.
+    const raw = obj && obj.level != null ? String(obj.level).trim() : '';
+    const n = /^cantrip/i.test(raw) ? 0 : parseInt(raw, 10);
+    const lvl = n >= 0 && n <= 9 ? String(n) : '';
+    if (obj && obj.desc) {
+      tag.dataset.spellDesc = String(obj.desc);
+      tag.dataset.spellLevel = lvl;
+    }
+    if (lvl && lvl !== '0') {   // cantrips already sit under their own label
+      const mark = document.createElement('span');
+      mark.className = 'sm-spell-lvl';
+      mark.textContent = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'][+lvl];
+      tag.append(' ', mark);
+    }
+    return tag;
+  }
   if (sheet.spells) {
     const sp = sheet.spells;
     content.appendChild(_smDivider());
@@ -5903,13 +5936,7 @@ function openSheet(name) {
       content.appendChild(lbl);
       const grid = document.createElement('div');
       grid.className = 'sm-spell-grid';
-      sp.cantrips.forEach(s => {
-        const tag = document.createElement('span');
-        tag.className = 'sm-spell-tag cantrip';
-        tag.textContent = s;
-        tag.dataset.srdName = s; tag.dataset.srdCategory = 'spell';
-        grid.appendChild(tag);
-      });
+      grid.append(...sp.cantrips.map(s => _smSpellItem(s, 'sm-spell-tag cantrip')).filter(Boolean));
       content.appendChild(grid);
     }
     if (sp.prepared && sp.prepared.length) {
@@ -5919,13 +5946,7 @@ function openSheet(name) {
       content.appendChild(lbl);
       const grid = document.createElement('div');
       grid.className = 'sm-spell-grid';
-      sp.prepared.forEach(s => {
-        const tag = document.createElement('span');
-        tag.className = 'sm-spell-tag';
-        tag.textContent = s;
-        tag.dataset.srdName = s; tag.dataset.srdCategory = 'spell';
-        grid.appendChild(tag);
-      });
+      grid.append(...sp.prepared.map(s => _smSpellItem(s, 'sm-spell-tag')).filter(Boolean));
       content.appendChild(grid);
     }
   }
@@ -6018,7 +6039,11 @@ document.getElementById('sheet-modal').addEventListener('click', e => {
 });
 
 // ── SRD lookup modal ──────────────────────────────────────────────────────────
-function openSrdModal(name, category, level) {
+// custom (optional): {name, level, desc} pushed with a sheet spell. Its
+// description is shown as given, with no lookup.
+let _srdOpenSeq = 0;   // a lookup reply for an earlier open must not land on a later one
+function openSrdModal(name, category, level, custom) {
+  const seq = ++_srdOpenSeq;
   const modal = document.getElementById('srd-modal');
   const body  = document.getElementById('srd-body');
   const badge = document.getElementById('srd-category-badge');
@@ -6027,12 +6052,24 @@ function openSrdModal(name, category, level) {
   modal.classList.add('open');
   document.getElementById('srd-panel').scrollTop = 0;
 
+  if (custom && custom.desc) {
+    const cl = custom.level;
+    const lvlTxt = !cl ? '' : (cl === '0' ? 'Cantrip' : 'Level ' + cl);
+    badge.textContent = 'spells';   // the badge an SRD spell gets
+    // Pushed text is data: escape it like the SRD text below.
+    body.innerHTML = `<div class="srd-title">${_esc(String(custom.name || name))}</div>`
+      + (lvlTxt ? `<div class="srd-meta">${_esc(lvlTxt)}</div>` : '')
+      + `<div class="srd-desc">${_esc(String(custom.desc))}</div>`;
+    return;
+  }
+
   const params = new URLSearchParams({ name });
   if (category) params.set('category', category);
   if (level)    params.set('level', level);
   fetch('/srd-lookup?' + params)
     .then(r => r.json())
     .then(data => {
+      if (seq !== _srdOpenSeq) return;
       if (!data.found) {
         // The label travels with the URL, because the destination is not always
         // the same reference and a link should say where it goes before it is
@@ -6083,6 +6120,7 @@ function openSrdModal(name, category, level) {
       body.innerHTML = html;
     })
     .catch(() => {
+      if (seq !== _srdOpenSeq) return;
       body.innerHTML = '<div id="srd-not-found">Lookup unavailable — is the display running?</div>';
     });
 }
@@ -6112,7 +6150,10 @@ document.getElementById('sheet-content').addEventListener('click', e => {
     const m = pd.class.match(/\b(\d+)\s*$/);
     if (m) level = parseInt(m[1]);
   }
-  openSrdModal(el.dataset.srdName, el.dataset.srdCategory || '', level);
+  const custom = el.dataset.spellDesc
+    ? { name: el.dataset.srdName, level: el.dataset.spellLevel, desc: el.dataset.spellDesc }
+    : undefined;
+  openSrdModal(el.dataset.srdName, el.dataset.srdCategory || '', level, custom);
 });
 
 // Delegated listener — catches clicks on any .sb-player card even after DOM rebuilds

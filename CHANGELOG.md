@@ -33,6 +33,13 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   everything after the last `— sheet updated` line, plus any line still held, and the end-of-session journal takes
   it in and moves that line. The DM adds nothing to a line (never the companion's private thoughts, never DM
   knowledge), and out-of-character `companion ask` replies are not logged.
+- **Spells can carry their own description.** A sheet's `cantrips` and `prepared` items may be objects,
+  `{"name", "level", "desc"}`, as well as names. The sheet shows the spell's level, and clicking the spell
+  shows the pushed description, as plain text, instead of the SRD lookup, so a homebrew spell, or one the
+  bundled dataset lacks, no longer opens on "not in the local dataset". Plain names work as before. The
+  load step's push example listed prepared spells under `level1`, a key the sheet never showed; it now says
+  `prepared`. `build_supplemental.py` reads the object form in a character file and fetches nothing for a
+  spell that has its own description.
 
 ### Fixed
 - **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute
