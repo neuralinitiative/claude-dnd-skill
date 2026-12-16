@@ -468,10 +468,13 @@ def main() -> None:
         help='Optional DC; displayed informationally on the phone.')
     parser.add_argument("--wait", action="store_true",
         help='With --dice-request: block until every prescribed character has rolled '
-             '(polls /dice-request/<id>). Exits non-zero on timeout.')
-    parser.add_argument("--wait-timeout", type=int, default=120, metavar="SECONDS",
-        help='Timeout for --wait (default 120s). On timeout, prints still-pending '
-             'characters to stderr and exits 2.')
+             '(polls /dice-request/<id>), printing one JSON line per roll on stdout '
+             'after the request id. Exits 2 when a roll is missing.')
+    # 100 s, not 120: an agent's shell tool commonly stops a command at 120 s,
+    # and a wait killed there never gets to cancel its request.
+    parser.add_argument("--wait-timeout", type=int, default=100, metavar="SECONDS",
+        help='Timeout for --wait (default 100s). On timeout, prints still-pending '
+             'characters to stderr, cancels the request and exits 2.')
 
     # ── Stat-change flags (Option B — bundled with narration) ─────────────────
     parser.add_argument("--stat-hp", action="append", metavar="NAME:CUR:MAX",
@@ -560,7 +563,17 @@ def main() -> None:
                 poll_headers = {"X-DND-Token": _token} if _token else {}
                 deadline = time.time() + max(1, args.wait_timeout)
                 last_pending: list = list(pending)
+                got: list = []   # rolls already written to stdout
+
+                def _print_new(results: list) -> None:
+                    # One JSON object per roll on stdout, after the request id,
+                    # as each arrives: rolls made before a timeout still count.
+                    for result in results[len(got):]:
+                        print(json.dumps(result, ensure_ascii=False), flush=True)
+                        got.append(result)
+
                 print(f"send.py: waiting for rolls from: {', '.join(pending)}", file=sys.stderr)
+                ended = False
                 while time.time() < deadline:
                     try:
                         sreq = urllib.request.Request(status_url, headers=poll_headers, method="GET")
@@ -570,18 +583,40 @@ def main() -> None:
                         print(f"send.py: poll error ({e}) — retrying", file=sys.stderr)
                         time.sleep(1.0)
                         continue
+                    _print_new(st.get("results") or [])
                     if st.get("complete"):
-                        print(f"send.py: all rolls received.", file=sys.stderr)
+                        ended = True
                         break
                     remaining = st.get("pending") or []
                     if remaining != last_pending:
                         print(f"send.py: still waiting on: {', '.join(remaining)}", file=sys.stderr)
                         last_pending = list(remaining)
                     time.sleep(0.5)
-                else:
-                    print(f"send.py: timeout after {args.wait_timeout}s — still pending: "
-                          f"{', '.join(last_pending)}", file=sys.stderr)
+                outcome = ""
+                if not ended:
+                    # Cancel the request: the phone's pad and the display's
+                    # "Waiting on…" badge clear, and a roll made after this no
+                    # longer answers a request the DM has stopped waiting for.
+                    # The display answers with the rolls the request got, so
+                    # one that landed after the last poll still counts.
+                    try:
+                        dreq = urllib.request.Request(status_url, headers=poll_headers, method="DELETE")
+                        d = urllib.request.urlopen(dreq, timeout=TIMEOUT, context=_SSL_CTX)
+                        _print_new(json.loads(d.read().decode("utf-8") or "{}").get("results") or [])
+                        outcome = "; request cancelled"
+                    except Exception as e:
+                        outcome = f"; cancelling the request failed: {e}"
+                # A request cancelled elsewhere, or lost when the display
+                # restarted, also reads as complete: only every roll in hand
+                # is a success.
+                rolled = {str(r.get("character", "")).lower() for r in got}
+                missing = [c for c in pending if c.lower() not in rolled]
+                if missing:
+                    why = ("the request ended (cancelled elsewhere, or the display restarted)" if ended
+                           else f"timeout after {args.wait_timeout}s")
+                    print(f"send.py: {why} — no roll from: {', '.join(missing)}{outcome}", file=sys.stderr)
                     sys.exit(2)
+                print(f"send.py: all rolls received.", file=sys.stderr)
 
         # If no other action requested, exit clean (don't fall through to stdin read).
         _other = (args.player or args.npc or args.dice or args.tutor or args.action

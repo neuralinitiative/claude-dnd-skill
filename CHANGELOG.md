@@ -10,6 +10,19 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Fixed
+- **`send.py --dice-request --wait` hands back the rolls it waited for.** It reported only that the rolls had
+  arrived ("all rolls received" on stderr), although `SKILL.md` said it printed the result, so the DM had to read
+  the values off the display. The request id stays the first line of stdout; after it comes one JSON line per
+  roll, as each lands, with the display's own fields (`character`, `spec`, `modifier`, `advantage`, `rolls`,
+  `kept`, `both`, `subtotal`, `total`, `text`). `GET /dice-request/<id>` returns them as `results` and keeps those
+  of the last 50 finished requests. A wait that times out now cancels its request, as `dice_player.py` already
+  did, so the phone's pad and the *Waiting on…* badge clear and a later roll no longer answers a request nobody
+  waits for; `DELETE /dice-request/<id>` answers with the rolls the request got, so one that lands just before the
+  cancel is still printed. `--wait` exits 2 whenever a roll is missing, also when the request was cancelled
+  elsewhere or lost in a display restart, where it used to report success. The default `--wait-timeout` is 100 s
+  instead of 120 s: an agent's shell tool commonly stops a command at 120 s, before the wait could cancel.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together
