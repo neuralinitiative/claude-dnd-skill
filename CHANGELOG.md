@@ -10,6 +10,12 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Added
+- **The display remembers its Type Speed.** The Settings column's Type Speed step (Normal / Fast / Instant) lived
+  only in the open page, so every reload or Chromecast restart went back to Normal mid-session. Each browser now
+  keeps its choice in `localStorage["dnd-type-speed"]`, like the theme and text size, and restores it when the
+  page loads, so the first narration after a reload already types at that speed.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together
