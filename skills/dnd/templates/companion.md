@@ -45,6 +45,7 @@ session from the companion's OPINION lines.*
 **I leave if:** <condition, e.g. opinion of every PC ≤ −5, or a PC does the line I won't cross>
 
 ## Journal
-*One line per memory, newest last, written from the companion's REMEMBER lines. Keep the 25 most recent;
-fold older ones into "Who I am" / "What I know" when the file grows.*
+*One line per memory, newest last, written from the companion's REMEMBER lines and its log
+(`companions/<Slug>-log.md`). Keep the 25 most recent; fold older ones into "Who I am" / "What I know" when
+the file grows.*
 -

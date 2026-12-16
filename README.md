@@ -346,7 +346,8 @@ An NPC who travels with the party is played by a dedicated **`companion` subagen
 subagent only ever sees the companion's own sheet and what the companion perceives in each scene — never the
 DM's secrets — so it can misjudge, object, pursue its own goals and surprise the table. The DM still rolls and
 decides every outcome. Each companion keeps an opinion of every PC and a journal of what mattered to it, both
-persisted in `campaigns/<name>/companions/<Name>.md` across sessions.
+persisted in `campaigns/<name>/companions/<Name>.md` across sessions, plus a per-turn log in its own words
+(`companions/<Name>-log.md`), written as play happens, so a session that breaks off loses nothing it said.
 
 ---
 

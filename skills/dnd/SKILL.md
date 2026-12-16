@@ -174,6 +174,7 @@ inside the plugin (so it survives updates/uninstalls):
 ```
 <DATA root>/campaigns/<name>/
   state.md / world.md / npcs.md / session-log.md / characters/<name>.md
+  companions/<name>-log.md ← each companion's own log: one line per turn, in its own words
   companions/<name>.md   ← one sheet per NPC travelling with the party (played by the `companion` subagent)
 <DATA root>/characters/
   <name>.md          ← global roster: latest known state of every PC across all campaigns

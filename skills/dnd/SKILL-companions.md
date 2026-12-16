@@ -36,20 +36,21 @@ truths stay.
 
 ## At load
 
-Read every sheet in `companions/` whose `**Status:**` is `active`. Respect `companion_agents` and each sheet's
-`**Mode:**`. Do **not** spawn the subagents yet — spawn each one lazily, the first time a trigger fires.
-Mention active companions in the load recap by name and one visible detail.
+Read every sheet in `companions/` (not the `-log.md` files) whose `**Status:**` is `active`. Respect
+`companion_agents` and each sheet's `**Mode:**`. Do **not** spawn the subagents yet — spawn each one lazily, the
+first time a trigger fires. Mention active companions in the load recap by name and one visible detail.
 
 ## Spawning and continuing
 
 The first time a companion is needed in a session, call the `Agent` tool with `subagent_type: "dm:companion"`
 (or `"companion"`, whichever the agent list shows), a short `description` naming the companion, and a prompt
-containing, in this order: the full companion sheet, a one-paragraph *"what you know of the last days"*
+containing, in this order: the full companion sheet, its log after the last `— sheet updated` line (all of it if
+there is none; see **LOG** under *Using the reply*), a one-paragraph *"what you know of the last days"*
 bridge built from `## Current Situation` filtered to what the companion witnessed or was told, then the first
 briefing. Remember the returned agent id/name for the rest of the session and continue that same agent with
 `SendMessage` for every later call — it keeps its own memory of the session, so later briefings carry only
 what changed. (Load `SendMessage` via ToolSearch if it is deferred. If it is unavailable, spawn fresh each
-time with sheet + last 5 journal lines + briefing.)
+time with sheet + its log after the last `— sheet updated` line + briefing.)
 
 If no companion agent type is listed (standalone skill install without the plugin's `agents/`), tell the
 player that agent-played companions need the plugin install, and voice the companion yourself from its sheet
@@ -103,6 +104,16 @@ companions, send the briefings in parallel in the same response.
 - **WANTS NEXT** → treat as a promise the companion made to itself; it should surface in play within a session
   or two, through a downtime/agenda trigger.
 - **REMEMBER** → append to the sheet's `## Journal` at the next save.
+- **LOG** → write it down **the same turn**, once you have decided the outcome and before narrating, word for
+  word, in the companion's own log `companions/<Slug>-log.md` (the sheet's file name plus `-log`): newest last,
+  under one `## Session <N>` heading per session (N is the `Session count` in `state.md`'s header), each line
+  `- <in-game time> · <trigger> · <LOG text>`, then ` → outcome: <what really happened>` when the line tells an
+  attempt that went otherwise, ` → wants: <WANTS NEXT>` when that changed and ` · opinion: <PC> <±1> (<reason>)`
+  when one moved. Copy the line and add nothing to it: never THINKS, never DM knowledge, no links. The log is
+  pasted back to the agent at spawn, so whatever it holds, the companion knows. It is the companion's memory
+  between saves: if the session breaks off, nothing it said is lost, and the end-of-session step marks how far
+  the sheet has taken it in with a `— sheet updated S<N> —` line. A `LOG: —` is not written. A reply to
+  `companion ask` is not logged: it is out of character.
 
 **The companion never speaks for a PC and never decides outcomes.** If a reply does either, ignore that part.
 
@@ -121,10 +132,11 @@ HP — never the companion.
 ## At end of session
 
 For each companion subagent spawned this session, send `TRIGGER: end-of-session reflection`. Apply the reply to
-its sheet: append the `REMEMBER` lines to `## Journal` (keep the 25 newest; fold older ones into *What I know*),
-update the opinion table, rewrite *Next step I want to take* from `WANTS NEXT`, and add any new facts the
-companion learned this session to *What I know*. Companions that were never spawned get their journal updated
-from your own notes, briefly.
+its sheet: append the `REMEMBER` lines to `## Journal`, with anything from its log after the last `— sheet updated`
+line they missed, a session that broke off included (keep the 25 newest; fold older ones into *What I know*),
+update the opinion table, rewrite *Next step I want to take* from `WANTS NEXT`, and add any new facts the companion
+learned this session to *What I know*. Then append `— sheet updated S<N> —` to the log. The log itself is kept.
+Companions that were never spawned get their journal updated from your own notes, briefly.
 
 ## `/dm:dnd companion <add|leave|mode|status|ask|on|off> [name] [...]`
 
@@ -157,8 +169,8 @@ from your own notes, briefly.
 - **Levelling** — companions level up with the party. When a PC levels, for each active companion: roll its HP
   die with `dice.py`, then follow *Character choices*.
 - **`mode <name> agent|dm`** — switch who plays the companion. `dm`: send one last `TRIGGER: end-of-session
-  reflection` first so its journal is up to date, then stop sending it briefings; `agent`: it will be spawned
-  at the next trigger.
+  reflection` first and update the sheet from it and from the log as *At end of session* does, so its journal
+  is up to date, then stop sending it briefings; `agent`: it will be spawned at the next trigger.
 - **`on` / `off`** — set `companion_agents: on|off` in `state.md → ## Session Flags` for the whole campaign.
   `off` keeps every sheet but no subagent is ever spawned and the DM never asks to promote an NPC.
 - **`status [name]`** — show each active companion's opinion of every PC, its current *Next step I want to

@@ -10,6 +10,15 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Added
+- **Companions keep their own log.** A companion's memory of the session lived only in its subagent's
+  conversation until the end of the session, so a session that broke off lost everything it had said and lived
+  since. The companion agent now ends every reply with a `LOG:` line in its own voice; the DM writes it the same
+  turn, with the real outcome of any attempt, to `companions/<Slug>-log.md`. At the next spawn the DM pastes back
+  everything after the last `— sheet updated` line, a broken-off session included, and the end-of-session journal
+  takes it in and moves that line. The DM adds nothing to a line (never the companion's private thoughts, never DM
+  knowledge), and out-of-character `companion ask` replies are not logged.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together
