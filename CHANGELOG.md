@@ -10,6 +10,14 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Fixed
+- **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute
+  bucket as a device's own writes (`/player-input/stage`, `/player-input/ready`, the preference routes), so a phone
+  that played twenty narration clips in a minute, or caught up on a scene with Auto Narrate, had its next move
+  refused with 429. Audio now has its own bucket of 60 clips a minute per address, and the display machine itself
+  is not limited. The troubleshooting table now says that "TTS 429" is this limit, and that Gemini's own refusals show
+  as "TTS 502".
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together

@@ -149,7 +149,8 @@ The `--api-target` restriction means a leaked key can only call `generativelangu
 | `python3 display/tts.py --test` says "API key: unset" | No env var **and** no key file — save your key to `~/.config/claude-dnd/tts.key`. |
 | Speaker button shows "TTS 401" | API key invalid or disabled — re-mint at https://aistudio.google.com/apikey. |
 | Speaker button shows "TTS 403" | Key not authorized for `generativelanguage.googleapis.com` (Path B keys), or billing not configured on a new AI Studio account. |
-| Speaker button shows "TTS 429" | Free-tier rate limit, or new AI Studio account without billing — enable billing at https://aistudio.google.com or set a prepaid balance. |
+| Speaker button shows "TTS 429" | The display's own limit: more than 60 clips a minute from one address (phones behind one router share it). On a browser with a voice of its own the button shows no label: the block is read in the browser's own voice instead. Audio has its own budget, so a player's moves are never refused because of it, and the display machine itself is never limited. Wait a minute. |
+| Speaker button shows "TTS 502" | Gemini refused or failed the request: a free-tier rate limit, or a new AI Studio account without billing — enable billing at https://aistudio.google.com or set a prepaid balance. |
 | Speaker button shows "TTS 503" | Server reports TTS not configured — re-verify the key file and restart the display. |
 | Audio doesn't play but no error label | Check device volume; on iOS Safari, click the speaker once to grant the AudioContext gesture, then auto-narrate will work for the rest of the session. |
 | 1-3 second delay before audio starts | Normal — Gemini Flash TTS synthesis latency. Type Speed `Fast` paired with auto-narrate gives the tightest pairing of text and voice. |
