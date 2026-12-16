@@ -212,8 +212,9 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 
 - DM output is sent chunk by chunk via `send.py` after each narration block
 - ANSI escape codes and TUI chrome (borders, cost bars) are stripped server-side
-- Characters render one at a time at ~18ms/char (typewriter effect)
+- Characters render one at a time at ~36 ms per character by default (typewriter effect; the Type Speed setting changes it). A hidden tab renders the text at once.
 - Gaps of >1.8 seconds between chunks start a new text block
+- A block is finished (its badge and play button added) 1.8 seconds after its last character is typed, or as soon as an NPC, player or dice block follows it, so the newest block never waits for the next message
 - All previous responses remain visible and scroll naturally
 - NPC dialogue renders with an amber border; dice results render in gold inline style; tutor hints render as collapsible parchment blocks
 

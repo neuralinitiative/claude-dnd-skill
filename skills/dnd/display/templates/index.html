@@ -4621,8 +4621,20 @@ function getOrCreateBlock() {
 }
 
 function typeNextChar() {
+  // A hidden tab runs timers about once a second, so typing one character
+  // per tick there took minutes, and the block's play bar came that late.
+  // Nobody is watching it type: render the rest at once.
+  if (document.hidden && charQueue.length) instantFlush();
   if (charQueue.length === 0) {
     isTyping = false;
+    scrollToBottom();   // text rendered at once (hidden tab, Instant) skipped the per-character scroll
+    // The idle timer set when the last chunk arrived may have fired long
+    // before a slow narration finished typing. Arm it again from the last
+    // character, so the finished block still gets its badge and play bar.
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (!isTyping && charQueue.length === 0) flushNewBlock();
+    }, IDLE_GAP);
     return;
   }
 
@@ -4662,7 +4674,9 @@ function typeNextChar() {
 
 function startTyping() {
   if (isTyping) return;
-  if (charDelay === 0) { instantFlush(); return; }
+  // Instant: instantFlush() cancels the idle timer; typeNextChar() on the
+  // drained queue arms it again, or the block is never finalised.
+  if (charDelay === 0) { instantFlush(); typeNextChar(); return; }
   isTyping = true;
   typeNextChar();
 }
@@ -4799,12 +4813,19 @@ if (document.readyState === 'loading') {
   _watchBlocksForBadges();
 }
 
+// The typewriter's cursor is the block's last <p> (marked .typing-cursor),
+// not a separate element. Drop it only when it is the empty paragraph a final
+// newline opened; otherwise it holds the last line, so just unmark it.
+function _closeCursor() {
+  if (!currentCursor) return;
+  if (currentCursor.textContent.trim()) currentCursor.classList.remove('typing-cursor');
+  else currentCursor.remove();
+  currentCursor = null;
+}
+
 function flushNewBlock() {
   // Finalise the current block and start a fresh one next time
-  if (currentCursor && currentCursor.parentNode) {
-    currentCursor.parentNode.removeChild(currentCursor);
-    currentCursor = null;
-  }
+  _closeCursor();
   // Add a soft divider if there was content
   if (currentEl) {
     _addBlockBadge(currentEl);
@@ -4825,7 +4846,9 @@ function instantFlush() {
   if (charQueue.length === 0) return;
   clearTimeout(idleTimer);
   const pending = charQueue.splice(0);  // atomically drain
-  let flushInline = null;  // local inline tracker for this flush pass
+  // Start inside the <em>/<strong> the typewriter has open, if any, so a
+  // flush in the middle of a styled span keeps the rest of it styled.
+  let flushInline = _currentInlineEl;
   for (const item of pending) {
     if (item === '\n') {
       flushInline = null;
@@ -4858,9 +4881,12 @@ function instantFlush() {
 // ── Shared: flush cursor and currentEl before inserting a non-DM block ──
 function _flushForBlock() {
   instantFlush();  // finish any in-progress typewriter before inserting
-  if (currentCursor) {
-    currentCursor.classList.remove('typing-cursor');
-    currentCursor = null;
+  _closeCursor();
+  // The narration block above is done. flushNewBlock() would have given it
+  // its badge and play bar, but its idle timer is cancelled below.
+  if (currentEl) {
+    _addBlockBadge(currentEl);
+    _addTtsBar(currentEl);
   }
   currentEl = null;
   clearTimeout(idleTimer);
@@ -6714,6 +6740,9 @@ async function _ttsPlayBlock(btn, blockEl) {
 
     await resumeP;
     if (ctx.state === 'suspended') await ctx.resume();
+    // Another block was started (or Stop pressed) while this one loaded:
+    // don't play over it.
+    if (_ttsActivePlayBtn !== btn) return;
 
     const int16 = new Int16Array(pcm);
     const audioBuffer = ctx.createBuffer(1, int16.length, 24000);
