@@ -33,6 +33,16 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   everything after the last `— sheet updated` line, plus any line still held, and the end-of-session journal takes
   it in and moves that line. The DM adds nothing to a line (never the companion's private thoughts, never DM
   knowledge), and out-of-character `companion ask` replies are not logged.
+- **The phone shows the story above the Move input.** A phone (`?char=<Name>` or `?view=input`) hid the
+  narration feed, so a player saw only the action box and had to look up at the shared screen to read what
+  happened. The Move tab now holds the feed above the action box, typing at 72 ms per character, half the
+  desktop default, so it stays readable on a small screen (a Type Speed saved on the full display doesn't apply
+  there). A dice result or NPC line sent right behind the narration waits as long, in characters typed, as on
+  the desktop before it cuts in. Roll and Sheet hide the feed, together with its "New ↓" pill; back on Move it
+  opens at the newest line, or where the player was if they had scrolled back. The action box grows with a long
+  move, up to 30% of the screen, and the feed keeps its newest line in view as it gets shorter. In the Editorial
+  skin the feed sits on the reading canvas, since its light theme's ink matches the dark phone chrome. The
+  TV/desktop view is unchanged.
 
 ### Fixed
 - **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute

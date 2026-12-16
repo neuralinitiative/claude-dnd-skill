@@ -243,6 +243,9 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 - Gaps of >1.8 seconds between chunks start a new text block
 - A block is finished (its badge and play button added) 1.8 seconds after its last character is typed, or as soon as an NPC, player or dice block follows it, so the newest block never waits for the next message
 - All previous responses remain visible and scroll naturally
+- On a phone (`?char=<Name>` or `?view=input`) the feed sits on the **Move** tab above the action box and types at
+  72 ms per character, half the desktop default, whatever Type Speed the browser has saved on the full display. Roll
+  and Sheet hide it; back on Move it opens at the newest line, or where the player was if they had scrolled back
 - NPC dialogue renders with an amber border; dice results render in gold inline style; tutor hints render as collapsible parchment blocks
 
 ---

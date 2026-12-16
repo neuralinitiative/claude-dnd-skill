@@ -1981,7 +1981,6 @@
   }
 
   /* ── Input-only view (mobile players): http://...:5001/?view=input ── */
-  body.input-only #text-scroll,
   body.input-only #sidebar,
   body.input-only #sidebar-toggle,
   body.input-only #world-clock,
@@ -3609,6 +3608,51 @@
   body.input-only #phone-status.ps-sending{ opacity:.8; }
   body.input-only #phone-status.ps-resolving{ color:var(--e-accent, #FF7A2D); }
 </style>
+<style id="phone-story-feed">
+  /* Phone view: the Move tab shows the story above the action box. The phone
+     init moves #text-scroll into #input-body as a Move section, so the feed
+     hides with the rest of Move on the other tabs. It takes the free height
+     and scrolls on its own; the action box keeps its natural height. */
+  body.input-only #input-body[data-active-tab="move"] #text-scroll {
+    position: static;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 10px 14px 16px;
+  }
+  /* Jumps, not glides: a tab switch (a dice request opens Roll by itself)
+     cuts a glide off half-way, and the feed then took the reader for one who
+     had scrolled back and reopened above the newest line. */
+  body.input-only #text-scroll { scroll-behavior: auto; }
+  /* The action box grows with the move, up to 30% of the screen; a browser
+     without field-sizing keeps it at its two-line minimum and scrolls it. */
+  body.input-only #input-body[data-active-tab="move"] #player-input-text {
+    flex: 0 0 auto;
+    field-sizing: content;
+    min-height: 64px;
+    max-height: 30dvh;
+  }
+  /* "New ↓" sits centred over the bottom of the feed: a fixed height and a
+     negative top margin let it overlap the feed's last 40px and take no
+     space, wherever the action box ends up. The top margin is those 40px
+     plus #input-body's 9px gap; the margins add up to minus the pill's
+     32px and the second 9px gap it brings, so the next section stays one
+     gap below the feed. */
+  body.input-only #input-body #new-content-pill {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    flex: 0 0 auto;
+    align-self: center;
+    box-sizing: border-box;
+    height: 32px;
+    margin: -49px 0 8px;
+    transform: translateY(8px);
+  }
+  body.input-only #input-body #new-content-pill.visible { transform: none; }
+  /* Editorial's narration ink is made for its reading canvas, not for the
+     phone's dark chrome: in its light theme both are near-black. */
+  :root[data-skin="editorial"] body.input-only #text-scroll { background: var(--e-canvas); }
+</style>
 </head>
 <body>
 
@@ -4603,6 +4647,7 @@ function _mdParse(text) {
 
 // Auto-scroll: only follow if the user hasn't scrolled up
 let userScrolledUp = false;
+let _movePlace = 0;   // phone: the feed's scroll position when the player last left Move
 const _newPill = document.getElementById('new-content-pill');
 function _showNewPill() { if (_newPill) _newPill.classList.add('visible'); }
 function _hideNewPill() { if (_newPill) _newPill.classList.remove('visible'); }
@@ -4620,7 +4665,8 @@ if (_newPill) {
   });
 }
 
-let charDelay = 36;      // ms per character while typing (mutable — see speed toggle)
+const DEFAULT_CHAR_DELAY = 36;   // ms per character: the Normal Type Speed
+let charDelay = DEFAULT_CHAR_DELAY;   // ms per character while typing (mutable — see speed toggle)
 const IDLE_GAP   = 1800; // ms silence before starting a new block
 
 function getOrCreateBlock() {
@@ -4948,7 +4994,11 @@ function _schedulePendingFlush() {
     // typewriter that never drains means a dice result the table is waiting
     // on never appears at all, which is worse than the snap it replaced.
     const waited = _pendingSince ? (Date.now() - _pendingSince) : 0;
-    if (_typewriterActive() && waited < PENDING_BLOCK_MAX) {
+    // Sized for the default typing delay. A slower typewriter (the phone's
+    // 72 ms) waits as much longer, so the valve lets it type as much
+    // narration as the default before giving up on it.
+    const maxWait = PENDING_BLOCK_MAX * Math.max(1, charDelay / DEFAULT_CHAR_DELAY);
+    if (_typewriterActive() && waited < maxWait) {
       _pendingTimer = setTimeout(tick, PENDING_BLOCK_GAP);   // re-arm
       return;
     }
@@ -7481,7 +7531,8 @@ function _reserveInputSpace() {
   const panel  = document.getElementById('input-panel');
   const scroll = document.getElementById('text-scroll');
   if (!panel || !scroll) return;
-  // Phone input-only mode: #text-scroll isn't the reading surface there.
+  // Phone input-only mode: the feed sits inside the panel, above the action
+  // box, so the panel never covers it.
   if (document.body.classList.contains('input-only')) { scroll.style.paddingBottom = ''; return; }
   // Panel hidden (display:none → 0 rect) or fully below the fold (closed drawer) → CSS baseline stands.
   // NB: don't use offsetParent for visibility here — it is always null for position:fixed elements.
@@ -7913,8 +7964,37 @@ connect();
   const _inputMode = _qp.get('view') === 'input' || _qp.has('char') || _qp.has('character');
   if (_inputMode) {
     document.body.classList.add('input-only');
+    // Half the desktop's default speed, so the story stays readable on a small
+    // screen. The phone has no Type Speed control (the Settings column is
+    // hidden), so it also overrides a step this browser remembers from the
+    // full display: the player could not change it back here.
+    charDelay = 72;
     const ip = document.getElementById('input-panel');
     if (ip) ip.classList.remove('collapsed');
+    // The Move tab hosts the story feed above the action box: move the feed
+    // and its "New ↓" pill into #input-body as Move sections, ahead of the
+    // turn status, so both hide with the rest of Move on the other tabs.
+    const _ib = document.getElementById('input-body');
+    const _ps = document.getElementById('phone-status');
+    ['text-scroll', 'new-content-pill'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el && _ib && _ps) { el.dataset.tabSection = 'move'; _ib.insertBefore(el, _ps); }
+    });
+    // The feed gets shorter when the action box grows or the page shrinks:
+    // keep the newest line in view for a reader who was at it. Any scroll that
+    // ends there counts. A scroll away from it counts only at the feed's
+    // current height: one that comes with a resize is the browser keeping the
+    // text in place, not the reader scrolling back.
+    let _feedH = textScroll.clientHeight, _atNewest = true;
+    textScroll.addEventListener('scroll', () => {
+      const dist = textScroll.scrollHeight - textScroll.scrollTop - textScroll.clientHeight;
+      if (dist <= 2) _atNewest = true;
+      else if (textScroll.clientHeight === _feedH) _atNewest = false;
+    });
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      _feedH = textScroll.clientHeight;
+      if (_atNewest) textScroll.scrollTop = textScroll.scrollHeight;
+    }).observe(textScroll);
     _initInputTabs();
     _initDicePad();
     _refreshPhoneStatus();   // seed the turn-status strip
@@ -8190,7 +8270,15 @@ function _setActiveTab(tab) {
   if (tab !== 'move' && tab !== 'roll' && tab !== 'character') return;
   const body = document.getElementById('input-body');
   if (!body) return;
+  const from = body.dataset.activeTab;
+  if (from === 'move' && tab !== 'move') _movePlace = textScroll.scrollTop;
   body.dataset.activeTab = tab;
+  // The other tabs hide the feed, which loses its scroll position. Back on
+  // Move, a reader who had scrolled back gets their place again; otherwise
+  // the feed opens at the newest line.
+  if (tab === 'move' && from !== 'move') {
+    textScroll.scrollTop = userScrolledUp ? _movePlace : textScroll.scrollHeight;
+  }
   document.querySelectorAll('.dp-tab').forEach(b => {
     b.classList.toggle('active', b.dataset.tab === tab);
   });
