@@ -10,6 +10,20 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Changed
+- **The Continuity Archive moves out of `state.md` into its own file.** `/dm:dnd load` reads `state.md` in full,
+  and every archived session used to add its 3–5 bullet summary to `state.md → ## Continuity Archive`, so every
+  session made every later session start bigger. The summaries now go to `continuity-archive.md` in the campaign
+  folder: same format, same graph-compression rule, hidden like `state.md`, read on demand when a past event
+  matters and never at load. `state.md` keeps a one-line pointer in that section. The past-event lookups, graph
+  init's legacy detection and archive-compression offer, `/dm:dnd arc new`, and companion setup read the new
+  file; `npc_rename.py` renames in it, and `campaign_search.py` searches it by default (file key `continuity`).
+  New template: `templates/continuity-archive.md`.
+- **Existing campaigns move once, at `/dm:dnd load`.** The load runs `migrate_continuity_archive.py --check` next
+  to the ruleset check, and `--yes` when entries are still in `state.md`. The move is word for word, backs up
+  `state.md` first, merges into an existing `continuity-archive.md` instead of overwriting it, and is a no-op on
+  a second run.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together

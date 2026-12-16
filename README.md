@@ -33,7 +33,7 @@ It also manages a deep web of campaign data without overloading the LLM — cohe
 - **DM instructions** — split across three files with staggered load timing; core rules always in the system prompt, script syntax and command procedures loaded once at session start
 - **Campaign data** — NPC roster indexed at load, full entries pulled only when a character becomes relevant; quest hooks and worldbuilding text in cold storage until called for
 - **Imported modules** — a published book is kept as a lazily-loaded corpus, not inlined: the act/chapter tree, quest/location bank, and per-chapter source text load on demand, so a long module runs chapter by chapter without sitting whole in context
-- **Session history** — archived as continuity summaries, not raw transcripts; full campaign history available for reference without front-loading token weight
+- **Session history** — archived as continuity summaries, not raw transcripts, in a file of their own that is read only when a past event comes up; full campaign history available for reference without front-loading token weight
 - **Compaction resilience** — a compact Live State Flags block in `state.md` anchors faction stances, player cover, and NPC dispositions; re-read at any claim to keep world continuity grounded in source files rather than Claude's increasingly lossy impression of them
 - **Autosave** — continuity (state flags, relationship graph, session tail) is checkpointed behind the scenes at scene boundaries and on a turn cadence, so a context compaction never loses your place; toggle with `/dm:dnd autosave on|off`, with an optional Stop hook for a deterministic per-turn backstop
 
@@ -805,7 +805,8 @@ ${CLAUDE_SKILL_DIR}/
     ├── state.md
     ├── world.md
     ├── npcs.md
-    └── session-log.md
+    ├── session-log.md
+    └── continuity-archive.md
 
 ~/.claude/dnd/campaigns/<name>/
 ├── state.md                  # Current location, party status, active quests, arc tracking
@@ -813,6 +814,7 @@ ${CLAUDE_SKILL_DIR}/
 ├── npcs.md                   # NPC index with stat blocks and attitudes
 ├── session-log.md            # Session history and recaps (last 2 sessions; older archived)
 ├── session-log-archive.md    # Full session history archive
+├── continuity-archive.md     # 3–5 bullets per archived session — read on demand, never at load
 ├── session_tail.json         # Last session's display tail — replayed on load
 └── characters/
     ├── Aldric.md

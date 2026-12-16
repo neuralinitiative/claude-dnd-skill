@@ -384,11 +384,11 @@ Keyword search across campaign files. Use this **before** loading full files int
 ```bash
 CAMP=my-campaign
 
-# Search all default files (state, log, archive, world, npcs):
+# Search all default files (state, continuity, log, archive, world, npcs):
 python3 ${CLAUDE_SKILL_DIR}/scripts/campaign_search.py -c $CAMP Lasswater
 
 # Narrow to specific files:
-python3 ${CLAUDE_SKILL_DIR}/scripts/campaign_search.py -c $CAMP "merchant letter" --files log,archive
+python3 ${CLAUDE_SKILL_DIR}/scripts/campaign_search.py -c $CAMP "merchant letter" --files continuity,log,archive
 
 # Multi-keyword AND search:
 python3 ${CLAUDE_SKILL_DIR}/scripts/campaign_search.py -c $CAMP VARETH Kel
@@ -397,8 +397,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/campaign_search.py -c $CAMP VARETH Kel
 python3 ${CLAUDE_SKILL_DIR}/scripts/campaign_search.py -c $CAMP Harwick -C 6
 ```
 
-File keys: `state`, `log`, `archive`, `world`, `seeds`, `npcs`, `npcsfull`
-Default files searched: state, log, archive, world, npcs
+File keys: `state`, `continuity`, `log`, `archive`, `world`, `seeds`, `npcs`, `npcsfull` (`continuity` is `continuity-archive.md`, the archived session summaries; `archive` is `session-log-archive.md`, the full old session logs)
+Default files searched: state, continuity, log, archive, world, npcs
 
 **When to use:** Any time a player asks about a past event, NPC detail, location, or plot thread that may not be in active context. Run this first — only escalate to a full `Read` if the search returns insufficient context.
 

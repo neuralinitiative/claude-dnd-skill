@@ -39,6 +39,10 @@
 ## Recent Events
 *(Session 1 pending)*
 
+## Continuity Archive
+
+*Archived session summaries live in `continuity-archive.md`: read on demand, never at load.*
+
 ## Active Combat
 *(none)*
 

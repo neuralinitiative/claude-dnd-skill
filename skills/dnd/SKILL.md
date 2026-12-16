@@ -162,7 +162,7 @@ ${CLAUDE_SKILL_DIR}/                 ← the skill dir (plugin: <plugin>/skills/
   SKILL-companions.md ← opt-in agent-played companions (load only when used — see Companions)
   scripts/           ← dice.py, combat.py, character.py, tracker.py, calendar.py, lookup.py
   data/              ← bundled 5e SRD dataset (dnd5e_srd.json — no download needed; sync via /dm:dnd data sync)
-  templates/         ← blank character-sheet.md, state.md, world.md, npcs.md, session-log.md, companion.md
+  templates/         ← blank character-sheet.md, state.md, world.md, npcs.md, session-log.md, continuity-archive.md, companion.md
   display/           ← Flask SSE display companion (dnd-display-app.py, send.py, push_stats.py, wrapper.py, tts.py)
 (plugin root, two levels up: agents/companion.md — the companion subagent · docs/ setup walkthroughs · dice-server/ optional physical-dice service)
 ```
@@ -174,6 +174,7 @@ inside the plugin (so it survives updates/uninstalls):
 ```
 <DATA root>/campaigns/<name>/
   state.md / world.md / npcs.md / session-log.md / characters/<name>.md
+  continuity-archive.md  ← 3–5 bullets per archived session; hidden, read on demand, never at load
   companions/<name>.md   ← one sheet per NPC travelling with the party (played by the `companion` subagent)
 <DATA root>/characters/
   <name>.md          ← global roster: latest known state of every PC across all campaigns
@@ -228,7 +229,7 @@ Once a campaign is loaded, stay in DM mode. Interpret all player messages as in-
   - **First stop:** `state.md → ## Live State Flags` — cover, faction stances, NPC dispositions in compact key-value form. Read this section alone for most recap claims; it is designed to answer them without a full file load.
   - **If the claim isn't in Live State Flags:** read `state.md → ## Current Situation` and `## Recent Events` (targeted offset, not the full file).
   - **For a specific NPC's attitude or goals:** read only that NPC's entry in `npcs-full.md`, not the whole file.
-  - **For a specific past event:** read `state.md → ## Continuity Archive` first; escalate to `session-log.md` only if the archive bullet is insufficient.
+  - **For a specific past event:** read `continuity-archive.md` first — only that session's entry, found with `campaign_search.py` or by its `### Session N` heading; escalate to `session-log.md` only if the archive bullet is insufficient.
   - **For PC sheet facts:** read `characters/<PC>.md`.
   - **For predefined-story detail (imported campaigns):** re-read the current chapter's `source/<id>.md`, never a compacted recollection of it — a flattened summary of published boxed text or a stat block is exactly the kind of detail compaction corrupts. For a broader-arc question, read `arc.md`; for a location/quest, `world-nodes.md`.
 
