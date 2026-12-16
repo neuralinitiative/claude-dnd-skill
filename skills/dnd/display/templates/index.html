@@ -4462,6 +4462,7 @@ let currentCursor   = null;
 let _currentInlineEl = null;  // tracks open <em>/<strong> during typewriter
 let lastChunkTime   = Date.now();
 let idleTimer       = null;
+let _typeTimer      = null;   // the typewriter's next tick
 
 // ── Markdown segment parser ───────────────────────────────────────────────────
 // Converts a text string into typed queue items for the typewriter.
@@ -4657,7 +4658,7 @@ function typeNextChar() {
   if (currentCursor) currentCursor.classList.add('typing-cursor');
 
   scrollToBottom();
-  setTimeout(typeNextChar, charDelay);
+  _typeTimer = setTimeout(typeNextChar, charDelay);
 }
 
 function startTyping() {
@@ -5256,6 +5257,9 @@ function renderXpBlock(xpData) {
 
 // ── Replay batch (reconnect / session resume) ─────────────────────────
 function renderReplayBatch(items) {
+  // Every (re)connect replays the recent history, so the replay REPLACES the
+  // feed. Appending it added another copy of the transcript per reconnect.
+  _wipeFeedNow();
   flushNewBlock();
   items.forEach(item => {
     if (!item) return;
@@ -5302,6 +5306,23 @@ function renderReplayBatch(items) {
   textContent.appendChild(div);
 
   scrollToBottom();
+}
+
+// Empty the feed at once and stop the typewriter, so nothing from before
+// (a half-typed reveal, a block held back until it finished) carries on into
+// what replaces it.
+function _wipeFeedNow() {
+  charQueue        = [];
+  isTyping         = false;
+  _currentInlineEl = null;
+  currentCursor    = null;
+  currentEl        = null;
+  clearTimeout(idleTimer);
+  clearTimeout(_typeTimer);   // or its next tick starts a second loop on new text
+  _pendingBlocks = [];
+  _pendingSince  = 0;
+  textContent.innerHTML = '';
+  userScrolledUp = false;   // the old scroll position went with the old feed
 }
 
 function clearDisplay(then) {
@@ -6811,6 +6832,11 @@ function _ttsBuildVoiceMenu() {
   return menu;
 }
 
+// Above 0 while a replay (history) is rendered (see connect()): replayed
+// blocks get their play button but Auto Narrate leaves them alone. Otherwise
+// every reconnect asked /tts for every replayed block at once.
+let _ttsSuppressAuto = 0;
+
 function _addTtsBar(blockEl) {
   if (!_TTS_AVAILABLE || !blockEl) return;
   if (blockEl.querySelector(':scope > .tts-bar')) return;  // already added
@@ -6843,7 +6869,7 @@ function _addTtsBar(blockEl) {
 
   blockEl.appendChild(bar);
 
-  if (_ttsAutoNarrate) {
+  if (_ttsAutoNarrate && !_ttsSuppressAuto) {
     // Defer one tick so the bar is in the DOM before triggering the click path
     setTimeout(() => _ttsPlayBlock(playBtn, blockEl), 0);
   }
@@ -7659,6 +7685,7 @@ if (_controlsBtn) {
 
 let evtSource = null;
 let reconnectDelay = 1000;
+let _retryTimer = null;   // the reconnect onerror scheduled, if any
 
 function connect() {
   // Announce this client's bound character (phones only) so the server can tell
@@ -7766,10 +7793,12 @@ function connect() {
       clearDisplay();
     }
     if (payload.replay_batch) {
-      renderReplayBatch(payload.replay_batch);
+      _ttsSuppressAuto++;
+      try { renderReplayBatch(payload.replay_batch); } finally { _ttsSuppressAuto--; }
     }
     if (payload.replay) {
-      renderReplay(payload.replay);  // legacy fallback
+      _ttsSuppressAuto++;
+      try { renderReplay(payload.replay); } finally { _ttsSuppressAuto--; }  // legacy fallback
     }
     if (payload.scene) {
       applyScene(payload.scene);
@@ -7806,7 +7835,7 @@ function connect() {
 
   evtSource.onerror = () => {
     evtSource.close();
-    setTimeout(() => {
+    _retryTimer = setTimeout(() => {
       reconnectDelay = Math.min(reconnectDelay * 1.5, 3000);
       connect();
     }, reconnectDelay);
@@ -7814,6 +7843,32 @@ function connect() {
 }
 
 connect();
+
+// A phone that sleeps or backgrounds the tab (iOS Safari especially) can come
+// back with an EventSource that still reports OPEN but receives nothing, and
+// onerror never fires, so the feed silently freezes. Reopen the stream when
+// the page comes back; the server's replay then rebuilds the feed.
+const _RESUME_RECONNECT_MS = 10000;   // hidden longer than this → reopen
+let _hiddenSince = 0;
+let _resumedAt = 0;
+function _reconnectStream() {
+  // One wake often fires two of these events (visibilitychange with online
+  // or pageshow); each reconnect costs a full replay, so reopen once.
+  if (Date.now() - _resumedAt < 2000) return;
+  _resumedAt = Date.now();
+  clearTimeout(_retryTimer);   // or a retry already scheduled opens a second stream
+  if (evtSource) evtSource.close();
+  connect();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { _hiddenSince = Date.now(); return; }
+  if (_hiddenSince && Date.now() - _hiddenSince > _RESUME_RECONNECT_MS) _reconnectStream();
+  _hiddenSince = 0;
+});
+// Restored from the back/forward cache: the old stream is gone.
+window.addEventListener('pageshow', e => { if (e.persisted) _reconnectStream(); });
+// The network is back: a stream opened before it dropped may be dead.
+window.addEventListener('online', _reconnectStream);
 
 // ── Input-only mode for mobile players ───────────────────────────────────
 // Triggered by either:

@@ -10,6 +10,17 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Fixed
+- **Every reconnect added another copy of the transcript, and a sleeping phone stopped receiving narration.**
+  Each connection to `/stream` starts with a replay of recent history, and the page appended it to what it
+  already showed, so a server restart or a dropped connection doubled the feed. The replay now replaces
+  the feed and stops any reveal or held block from before. With Auto Narrate on, a replay also asked
+  `/tts` for every replayed block at once; replayed blocks are no longer read aloud. A phone that slept
+  could keep a stream that looked open but received nothing, so the page now reopens it when it becomes
+  visible after more than 10 seconds hidden, on a back/forward-cache restore and when the network comes
+  back. `/stream` also stops setting `Transfer-Encoding: chunked` itself, which the server already adds,
+  so the header is no longer sent twice.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together

@@ -2714,10 +2714,11 @@ def stream():
     resp = Response(
         generate(),
         mimetype="text/event-stream",
+        # No Transfer-Encoding here: the server chunks a response without a
+        # Content-Length and says so itself, so setting it sent it twice.
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
-            "Transfer-Encoding": "chunked",
         },
     )
     # Force a single authoritative Connection header — Werkzeug otherwise

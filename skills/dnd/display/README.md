@@ -226,6 +226,10 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 - Confirm you're running the DM skill (`/dnd load`) rather than bare `claude`
 - Check the browser console for SSE connection errors
 
+**Phone stops receiving new narration after the screen locked**
+- The page reopens the stream by itself when it becomes visible after more than 10 seconds hidden, when it is restored from the back/forward cache, and when the network comes back; the replay then rebuilds the feed
+- Reload the page only if new lines still don't arrive
+
 **Browser shows certificate warning**
 - Only expected when started with `--tls`. Click "Advanced → Proceed" once; the browser will remember it.
 - In HTTP mode (default) there are no certificate warnings.
