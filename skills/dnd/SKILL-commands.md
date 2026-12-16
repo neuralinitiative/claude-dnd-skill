@@ -103,7 +103,7 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
    python3 ${CLAUDE_SKILL_DIR}/scripts/migrate_ruleset.py <campaign-name> --check
    ```
 
-   - Exit code `0` (`migrated`) → proceed to step 3.
+   - Exit code `0` (`migrated`) → continue with the Continuity Archive move below.
    - Exit code `1` (`needs-migration`) → this is a legacy campaign predating the ruleset field. Surface to DM exactly once: *"Campaign predates ruleset versioning. Stamp as **2014** (recommended for legacy campaigns) or **2024**? state.md will be backed up to `state.md.backup-pre-ruleset-<timestamp>` before any write. [2014/2024/skip]"*. On answer, run:
 
      ```bash
@@ -111,12 +111,12 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
      # or --ruleset 2024
      ```
 
-     Migrator is idempotent and creates a timestamped backup. On `skip`, do not migrate; `paths.campaign_ruleset()` will return `2014` as the safety default at read time, but the field stays unstamped (DM will be re-prompted next load).
+     Migrator is idempotent and creates a timestamped backup. On `skip`, do not migrate; `paths.campaign_ruleset()` will return `2014` as the safety default at read time, but the field stays unstamped (DM will be re-prompted next load). Either way, continue with the Continuity Archive move below.
    - Exit code `2` (`missing`) → state.md not found; do not proceed with /dm:dnd load. Surface error to DM.
 
    Future migrations (e.g. when 2026 ruleset arrives) follow the same pattern: a small migrator script under `scripts/migrate_<topic>.py` invoked here as a `--check` then `--yes` pair.
 
-   **Continuity Archive move.** Then run:
+   **Continuity Archive move** (always, whatever the ruleset check returned). Run:
 
    ```bash
    python3 ${CLAUDE_SKILL_DIR}/scripts/migrate_continuity_archive.py <campaign-name> --check
@@ -129,7 +129,7 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
      python3 ${CLAUDE_SKILL_DIR}/scripts/migrate_continuity_archive.py <campaign-name> --yes
      ```
 
-     It backs up `state.md` to `state.md.backup-pre-continuity-archive-<timestamp>`, writes the entries to `continuity-archive.md` (merged into the file if one already exists, never overwriting it), and leaves a one-line pointer in `state.md`. Tell the DM in one line where the entries went and where the backup is. It is idempotent: a second run is a no-op.
+     It backs up `state.md` to `state.md.backup-pre-continuity-archive-<timestamp>`, writes the entries to `continuity-archive.md` (merged into the file if one already exists, never overwriting it), and leaves a one-line pointer in `state.md`. Tell the DM in one line where the entries went and where the backup is, plus any warning it prints. It is idempotent: a second run is a no-op. If the `--yes` run fails (it refuses a file it cannot decode, and stops on a write error), tell the DM what it printed and carry on with the load. Nothing is lost: it refuses before writing anything, and backs up both files before it writes.
    - Exit code `2` (`missing`) → state.md not found; the ruleset check above already stopped the load.
 
 3. **Read campaign ruleset** for this session: `python3 ${CLAUDE_SKILL_DIR}/scripts/paths.py campaign-ruleset <name>` (or import `campaign_ruleset` directly). Stash the result; pass `--ruleset <value>` to `lookup.py`, `build_supplemental.py`, and `combat.py` mastery calls so they route to the correct dataset. The display companion picks up the same value automatically via `push_stats.py --set-campaign`.
