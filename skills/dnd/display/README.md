@@ -50,9 +50,28 @@ with no setup required. This is the recommended mode for home and trusted networ
 In LAN mode a token is generated and stored at `.token`. The `send.py` and `push_stats.py`
 scripts read this file automatically.
 
+**Port.** The display listens on port 5001 by default. To use another one, set
+`DND_DISPLAY_PORT` in the environment Claude Code runs in (for example
+`export DND_DISPLAY_PORT=5002` before starting `claude`). The server and every script that
+talks to it (`send.py`, `push_stats.py`, `autorun_wait.py`, `dice_player.py`, `wrapper.py`)
+read the same variable, so they always agree. A value that is not a port number stops them
+with an error instead of falling back to 5001.
+
+To run a second display beside one that is already running (another campaign, or a test
+display next to a game), don't use `start-display.sh`: it stops every running display
+first. Start the app directly with its own port and runtime directory, and run its scripts
+with the same two variables. Use the same scheme for both (HTTP, or both `--tls`), because
+the `.scheme` marker lives in this directory.
+
+```bash
+DND_DISPLAY_PORT=5002 DND_RUNTIME_DIR=/tmp/dnd-display-2 \
+  python3 ${CLAUDE_SKILL_DIR}/display/dnd-display-app.py
+```
+
 ### 3. Open the browser tab
 
 ```
+# 5001 is the default port (see DND_DISPLAY_PORT above)
 http://localhost:5001
 # or from another device (LAN mode):
 http://<your-machine-ip>:5001
@@ -224,7 +243,11 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 **Nothing appears on screen**
 - Confirm Flask is running: `curl -s http://localhost:5001/ping` should return `ok` (use `https://` if started with `--tls`)
 - Confirm you're running the DM skill (`/dnd load`) rather than bare `claude`
+- If the display runs on another port, `DND_DISPLAY_PORT` must be set where Claude Code runs too, or `send.py` posts to 5001
 - Check the browser console for SSE connection errors
+
+**Display won't start: the port is taken**
+- `app.log` shows `Address already in use`: another program holds 5001. Set `DND_DISPLAY_PORT` to a free port (see *Port* under Setup)
 
 **Browser shows certificate warning**
 - Only expected when started with `--tls`. Click "Advanced → Proceed" once; the browser will remember it.
@@ -250,7 +273,7 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 
 **LAN mode — browsers on other devices can't connect**
 - Confirm the server started with `--lan` (look for `LAN mode (0.0.0.0:5001)` in output)
-- Check your machine's firewall allows port 5001 inbound TCP
+- Check your machine's firewall allows port 5001 (or your `DND_DISPLAY_PORT`) inbound TCP
 
 **TLS cert install — iOS**
 - In Safari, open `http://<your-ip>:8080/cert.pem` → tap Allow to download

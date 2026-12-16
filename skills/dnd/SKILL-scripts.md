@@ -536,6 +536,8 @@ open https://localhost:5001                                  # open browser befo
 
 `start-display.sh` always force-kills any previous instance before starting — no manual pre-kill needed.
 
+**Port:** 5001 by default. When `DND_DISPLAY_PORT` is set, the display and every script that talks to it (`send.py`, `push_stats.py`, `autorun_wait.py`, `dice_player.py`) use that port instead, so the commands above need no flag. Use `localhost:${DND_DISPLAY_PORT:-5001}` in any URL you build by hand. See `display/README.md` → *Port*.
+
 **Load a campaign:**
 ```
 /dm:dnd load <campaign-name>   # skill auto-detects running display, pushes party stats

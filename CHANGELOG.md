@@ -10,6 +10,20 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Added
+- **The display port is configurable.** Set `DND_DISPLAY_PORT` to run the display on another port
+  (the default stays `5001`, so nothing changes for anyone who doesn't set it). The app and every
+  script that talks to it (`send.py`, `push_stats.py`, `autorun_wait.py`, `dice_player.py`,
+  `wrapper.py`, `start-display.sh`, `setup_tls.py`) read it through one helper, `display_port()` in
+  `scripts/paths.py`, so they always agree; a value that is not a port stops them with an error
+  instead of falling back to 5001. A second display (another campaign, or a test display) can now
+  run beside a live one, and a user can move off 5001 when something else holds it.
+  The test suite no longer reaches a running display: `tests/test_send_stdin_socket.py` ran the real
+  `send.py`, which posted its test lines into whatever held port 5001, a game in progress included.
+  Its runs now post to a throwaway stub server, and `tests/__init__.py` points every script the suite
+  runs (`tracker.py` and `calendar.py` push through `push_stats.py` and `send.py`) at an unused port,
+  whatever `DND_DISPLAY_PORT` the user has set.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together
