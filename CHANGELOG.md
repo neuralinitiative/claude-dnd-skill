@@ -21,6 +21,13 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   or a card pushed under a wrong name, stayed for the whole session; the only ways out were
   `--replace-players` or `--clear`, which drop every card. Open displays drop the card at once, without a
   reload. `companion leave` now removes the companion's card.
+- **Character files written in Obsidian render cleanly on the phone's Sheet tab.** The display's markdown
+  renderer showed Obsidian syntax as clutter: a YAML frontmatter block became two rules around a run-on line of
+  keys, block IDs (` ^some-id`) showed as text, and a `[[target|label]]` link showed its brackets and target,
+  with its `|` splitting a table row into an extra cell. Frontmatter is now dropped, block IDs are hidden, and a
+  wikilink or embed shows only its label as plain text, never a link (`[[target#Heading]]` → *Heading*,
+  `[[folder/target]]` → *target*). Numbered lists (keeping their numbers), `>` quotes and callouts render as lists
+  and quotes instead of running into one paragraph. Plain markdown files need no change.
 
 ### Fixed
 - **The Gemini API key no longer travels in the request URL.** `tts.py` called
