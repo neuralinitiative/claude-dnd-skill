@@ -691,6 +691,38 @@ _BOX_CHAR_STRIP = "╭╮╰╯│─┌┐└┘├┤┬┴┼━═║╔╗�
 _SPINNER_CHARS = set("✽⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◐◓◑◒◌◎●")
 _PROMPT_STARTS = ("❯", ">", "·", "▸", "ℹ", "✓", "⚠", "✗", "⟳", "↳")
 
+# Model/plan banner rows as the Claude CLI prints them: "Sonnet 4.5 · Claude
+# Max", "Opus 4.1 (1M context) · Claude Pro", "Claude Code v2.0.14",
+# "claude-sonnet-4-5-20250929" (also with a provider prefix, "@date", ":0" or
+# "[1m]"), "Model: Default (Opus 4.5)", "Welcome to Claude Code!". The row's
+# first piece decides. A full id, the product with its version, or a model
+# name with a point version is chrome on its own. A model name with a bare
+# number ("Opus 4") counts only when a plan or model name follows it, and a
+# plan word ("Professional", "Claude Max") never leads a banner row. Matching
+# the words anywhere in a line dropped narration: "a professional",
+# "an octopus", "recites a sonnet", "Professional · 2 gp/day".
+def _model_name(version: str) -> str:
+    """'Sonnet 4.5', 'Claude Opus 4.1', 'Claude 3.5 Sonnet', '… (1M context)'."""
+    return (rf"(?:(?:claude\s+)?(?:opus|sonnet|haiku)\s+\d{version}"
+            rf"|claude\s+\d{version}\s+(?:opus|sonnet|haiku))(?:\s*\([^()]*context\))?")
+
+
+_HEADER_PIECE = re.compile(
+    r"(?:model:\s*(?:default\s*\()?)?(?:"
+    + _model_name(r"\.\d+")
+    + r"|(?:[\w.]*[./])?claude-(?:\d|opus|sonnet|haiku)[\w.\-]*(?:@\d+)?(?::\d+)?(?:\[\w+\])?"
+    r"|claude\s*code(?:\s+v?\d+(?:\.\d+)*)?"
+    r"|welcome\s+to\s+claude\s+code(?:\s+research\s+preview)?!?"
+    r")\)?",
+    re.I,
+)
+_MODEL_PIECE = re.compile(_model_name(r"(?:\.\d+)?"), re.I)
+_PLAN_PIECE = re.compile(r"claude\s*(?:pro|max|team)|api\s+usage\s+billing|professional", re.I)
+# Separators between the pieces of a header or status row.
+_HEADER_SEP = re.compile(r"\s+[·•|]\s+|\s*│\s*")
+# The block-element logo beside the CLI banner (▐▛███▜▌) and its ✻ mark.
+_HEADER_LEAD = "".join(chr(cp) for cp in range(0x2580, 0x25A0)) + "✻ "
+
 
 def _handle_cr(text: str) -> str:
     """Handle carriage returns the way a real terminal would.
@@ -775,8 +807,13 @@ def _is_chrome(line: str) -> bool:
     if re.search(r"Tokens\s*\d|5hr:|7d:|Session:|Total:\s*\$", c):
         return True
 
-    # Model/plan header lines ("Sonnet 4.6", "Claude Pro", "Professional", etc.)
-    if re.search(r"Sonnet|Haiku|Opus|Claude\s*(Pro|Max|Team|Code)\b|Professional\b|claude-\d", c, re.I):
+    # Model/plan header rows ("Sonnet 4.6", "Opus 4.5 · Claude Max",
+    # "Claude Code v2.0.14"), never prose that mentions those words.
+    pieces = _HEADER_SEP.split(c.lstrip(_HEADER_LEAD), 2)
+    if _HEADER_PIECE.fullmatch(pieces[0]):
+        return True
+    if (len(pieces) > 1 and _MODEL_PIECE.fullmatch(pieces[0])
+            and (_PLAN_PIECE.fullmatch(pieces[1]) or _MODEL_PIECE.fullmatch(pieces[1]))):
         return True
 
     # Tool-use labels emitted by Claude CLI ("Bash command", "Read command", etc.)

@@ -6490,11 +6490,24 @@ const _speedSteps = [
 ];
 let _speedIdx = 0;
 const _speedLabel = document.getElementById('speed-label');
-document.getElementById('speed-row').addEventListener('click', () => {
-  _speedIdx = (_speedIdx + 1) % _speedSteps.length;
+// Remembered per browser as the step's label in localStorage["dnd-type-speed"],
+// and restored here, at script load, so the first narration after a reload
+// already types at the chosen speed (the replay renders without the
+// typewriter). Storage access can throw (blocked site data); a failure here
+// only loses the memory, never the control.
+function _applySpeedStep() {
   const step = _speedSteps[_speedIdx];
   charDelay = step.ms;
   _speedLabel.textContent = step.label;
+}
+try {
+  const saved = _speedSteps.findIndex(s => s.label === localStorage.getItem('dnd-type-speed'));
+  if (saved >= 0) { _speedIdx = saved; _applySpeedStep(); }
+} catch (_) {}
+document.getElementById('speed-row').addEventListener('click', () => {
+  _speedIdx = (_speedIdx + 1) % _speedSteps.length;
+  _applySpeedStep();
+  try { localStorage.setItem('dnd-type-speed', _speedSteps[_speedIdx].label); } catch (_) {}
 });
 
 // ═══════════════════════════════════════════════════════════════════
@@ -7591,7 +7604,12 @@ const WEATHER_ICONS = {
 
 function updateWorldClock(wt) {
   if (!wt) return;
-  const timeKey    = (wt.time || '').toLowerCase();
+  // A descriptive time ("dawn, ~6am", "early evening") keys on its first word
+  // that names a time of day. "late" alone is night, but "late afternoon" is
+  // still the afternoon, so it counts only when no other word matches.
+  const timeWords  = (wt.time || '').toLowerCase().split(/[^a-z]+/);
+  const isTimeWord = w => w !== 'late' && Object.prototype.hasOwnProperty.call(TIME_ICONS, w);
+  const timeKey    = timeWords.find(isTimeWord) || (timeWords.includes('late') ? 'late' : '');
   const weatherKey = Object.keys(WEATHER_ICONS).find(k => (wt.weather||'').toLowerCase().includes(k)) || '';
 
   const timeIcon    = TIME_ICONS[timeKey]    || '☀';

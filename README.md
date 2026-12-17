@@ -525,7 +525,7 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --world-time \
   '{"date":"7 Deepmonth 1312 CR","day_name":"Starday","time":"morning","season":"Deep Winter","weather":"overcast"}'
 ```
 
-Valid `time` values: `dawn`, `morning`, `midday`, `afternoon`, `evening`, `dusk`, `night`
+Valid `time` values: `dawn`, `morning`, `midday`, `afternoon`, `evening`, `dusk`, `night`. A descriptive time works too (`"dawn, ~6am"`, `"early evening"`); the clock's icon follows its first word that names a time of day.
 Valid `weather` values: `calm`, `clear`, `overcast`, `rainy`, `stormy`
 
 ### Sound Effects
