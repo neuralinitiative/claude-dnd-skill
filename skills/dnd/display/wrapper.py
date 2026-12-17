@@ -47,7 +47,7 @@ import urllib.request
 _HERE          = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
-from runtime_paths import rt          # writable runtime dir (update-safe)
+from runtime_paths import rt, display_port   # runtime dir (update-safe); DND_DISPLAY_PORT
 
 # Windows CJK fix: piped stdout defaults to the system codepage (cp936/GBK),
 # which garbles or crashes on Chinese — force UTF-8.
@@ -62,7 +62,7 @@ STATS_FILE     = rt("stats.json")
 CAMP_FILE      = rt(".campaign")
 AUDIT_LOG      = rt("input_log.json")
 TOKEN_FILE     = rt(".token")
-DISPLAY_URL    = "https://127.0.0.1:5001"
+DISPLAY_URL    = f"https://127.0.0.1:{display_port()}"
 
 # Self-signed cert — skip verification for localhost
 _SSL_CTX = ssl.create_default_context()

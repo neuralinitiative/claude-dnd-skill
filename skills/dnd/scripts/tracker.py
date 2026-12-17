@@ -61,7 +61,6 @@ import time
 from paths import find_campaign as _find_campaign, display_dir as _display_dir
 
 PUSH_STATS = str(_display_dir() / "push_stats.py")
-SEND_PY    = str(_display_dir() / "send.py")
 
 # 5e condition colours for display pills
 CONDITION_COLOURS = {
@@ -255,10 +254,8 @@ def _report_expired(ent: dict, expired: list) -> None:
         spell_name = e["name"]
         if e.get("concentration") and (ent.get("concentration") or "").lower() == spell_name.lower():
             ent["concentration"] = None
-            _send_announce(f"{entity_name} — {spell_name} expired (concentration ends)")
             print(f"  ! {entity_name}: {spell_name} EXPIRED — concentration ends")
         else:
-            _send_announce(f"{entity_name} — {spell_name} expired")
             print(f"  ! {entity_name}: {spell_name} EXPIRED")
 
 
@@ -308,18 +305,6 @@ def _push_conditions(entity_name: str, conditions: list[str]) -> None:
         )
     except Exception:
         pass  # Display not running — fail silently
-
-
-def _send_announce(msg: str) -> None:
-    """Send a one-line announcement to the display companion."""
-    try:
-        proc = subprocess.Popen(
-            [sys.executable, SEND_PY, "--dice"],
-            stdin=subprocess.PIPE, capture_output=True, timeout=3,
-        )
-        proc.communicate(input=msg.encode())
-    except Exception:
-        pass
 
 
 # ─── Commands ────────────────────────────────────────────────────────────────
@@ -372,7 +357,6 @@ def cmd_effect(campaign: str, action: str, entity_name: str,
             ent["concentration"] = spell
             if old and old.lower() != spell.lower():
                 print(f"  {entity_name}: dropped concentration on '{old}'")
-            _send_announce(f"{entity_name} — concentrating on {spell}")
 
         rem = _fmt_effect(effect)
         conc_tag = " [conc]" if is_conc else ""
@@ -393,10 +377,8 @@ def cmd_effect(campaign: str, action: str, entity_name: str,
         was_conc = any(e.get("concentration") for e in removed)
         if was_conc and (ent.get("concentration") or "").lower() == spell.lower():
             ent["concentration"] = None
-            _send_announce(f"{entity_name} — concentration on {spell} ends")
             print(f"  - {entity_name}: {spell} ends (concentration broken)")
         else:
-            _send_announce(f"{entity_name} — {spell} ends")
             print(f"  - {entity_name}: {spell} ends")
         _save(campaign, state)
 
@@ -435,7 +417,6 @@ def cmd_condition(campaign: str, entity_name: str, action: str, condition: str =
         if "exhausted" not in conds:
             conds.append("exhausted")
             _push_conditions(entity_name, conds)
-        _send_announce(f"{entity_name} → Exhaustion {ent['exhaustion']}")
         print(f"  + {entity_name}: exhaustion level {ent['exhaustion']}")
         if ent["exhaustion"] >= 6:
             print(f"  ✗ {entity_name}: exhaustion 6 — the character dies")
@@ -455,7 +436,6 @@ def cmd_condition(campaign: str, entity_name: str, action: str, condition: str =
         if cond not in conds:
             conds.append(cond)
             _push_conditions(entity_name, conds)
-            _send_announce(f"{entity_name} → {cond.capitalize()}")
             print(f"  + {entity_name}: {cond}")
         else:
             print(f"  (already has {cond})")
@@ -465,14 +445,11 @@ def cmd_condition(campaign: str, entity_name: str, action: str, condition: str =
         if cond in conds:
             conds.remove(cond)
             _push_conditions(entity_name, conds)
-            _send_announce(f"{entity_name} — {cond.capitalize()} ends")
             print(f"  - {entity_name}: {cond} removed")
         else:
             print(f"  ({entity_name} does not have {cond})")
 
     elif action == "clear":
-        if conds:
-            _send_announce(f"{entity_name} — all conditions cleared")
         conds.clear()
         ent["exhaustion"] = 0
         _push_conditions(entity_name, [])
@@ -490,7 +467,6 @@ def cmd_concentrate(campaign: str, entity_name: str, spell_or_break: str) -> Non
         old = ent.get("concentration")
         ent["concentration"] = None
         if old:
-            _send_announce(f"{entity_name} — concentration on {old} broken")
             print(f"  {entity_name}: concentration on '{old}' broken")
         else:
             print(f"  {entity_name}: was not concentrating")
@@ -499,10 +475,8 @@ def cmd_concentrate(campaign: str, entity_name: str, spell_or_break: str) -> Non
         old   = ent.get("concentration")
         ent["concentration"] = spell
         if old and old != spell:
-            _send_announce(f"{entity_name} — {old} ends, concentrating on {spell}")
             print(f"  {entity_name}: dropped '{old}', now concentrating on '{spell}'")
         else:
-            _send_announce(f"{entity_name} — concentrating on {spell}")
             print(f"  {entity_name}: concentrating on '{spell}'")
 
     _save(campaign, state)
@@ -518,7 +492,6 @@ def cmd_saves(campaign: str, entity_name: str, action: str) -> None:
         if saves["successes"] >= 3:
             saves["stable"] = True
             msg = f"{entity_name} is STABLE (3 successes)"
-            _send_announce(f"☑ {msg}")
             print(f"  ☑ {msg}")
         else:
             print(f"  {entity_name}: {saves['successes']} success(es), {saves['failures']} failure(s)")
@@ -527,14 +500,12 @@ def cmd_saves(campaign: str, entity_name: str, action: str) -> None:
         saves["failures"] = min(3, saves["failures"] + 1)
         if saves["failures"] >= 3:
             msg = f"{entity_name} — 3 FAILURES: character is DEAD"
-            _send_announce(f"✗ {msg}")
             print(f"  ✗ {msg}")
         else:
             print(f"  {entity_name}: {saves['successes']} success(es), {saves['failures']} failure(s)")
 
     elif action == "stable":
         saves["stable"] = True
-        _send_announce(f"{entity_name} stabilised")
         print(f"  {entity_name}: marked stable")
 
     elif action == "reset":
