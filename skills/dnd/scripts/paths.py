@@ -16,6 +16,8 @@ Environment:
                         NOT the plugin root). When unset (ad-hoc subprocess, dev
                         checkout) the code root is resolved from this file's
                         location — see skill_root().
+    DND_DISPLAY_PORT    Port of the display companion, for the app and every script
+                        that talks to it. Default: 5001 — see display_port().
 
 Two distinct roots:
     * DATA root  — where campaigns/characters live (DND_CAMPAIGN_ROOT). User data.
@@ -103,6 +105,34 @@ def runtime_dir() -> pathlib.Path:
     except OSError:
         pass
     return d
+
+
+# ── Display port ───────────────────────────────────────────────────────────
+# The display companion and every script that talks to it (send.py,
+# push_stats.py, autorun_wait.py, dice_player.py, wrapper.py) must agree on
+# one port, so it is read here (display/runtime_paths.py keeps an identical
+# stand-in for when this module can't be imported). Override with
+# DND_DISPLAY_PORT to run a second display (another campaign, or a test display
+# beside a live one) or when something else holds 5001.
+
+DEFAULT_DISPLAY_PORT = 5001
+
+
+def display_port() -> int:
+    """Return the display companion's port: DND_DISPLAY_PORT, default 5001.
+
+    A value that is not a port raises ValueError naming the variable, rather
+    than falling back to 5001 (where a live game may be running) or passing 0
+    through (the app would bind a random port that no client can find). Only
+    plain ASCII digits count, so the port is the same one a shell expansion of
+    the variable puts into a URL.
+    """
+    raw = os.environ.get("DND_DISPLAY_PORT", "").strip()
+    if not raw:
+        return DEFAULT_DISPLAY_PORT
+    if not (raw.isascii() and raw.isdigit() and 1 <= int(raw) <= 65535):
+        raise ValueError(f"DND_DISPLAY_PORT must be a port number from 1 to 65535, got {raw!r}")
+    return int(raw)
 
 
 def campaigns_dir() -> pathlib.Path:

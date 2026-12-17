@@ -518,7 +518,7 @@ Pull the latest skill changes from `origin/main`.
 ## `/dm:dnd display [start|stop|status]`
 - `start` → ask LAN mode [y/n]; run `bash ${CLAUDE_SKILL_DIR}/display/start-display.sh [--lan]`; print URL(s)
 - `stop` → `kill $(cat ${CLAUDE_SKILL_DIR}/display/app.pid) 2>/dev/null && rm -f ${CLAUDE_SKILL_DIR}/display/app.pid`
-- `status` → `curl -sk $(cat ${CLAUDE_SKILL_DIR}/display/.scheme 2>/dev/null || echo http)://localhost:5001/ping` — reachable or unreachable
+- `status` → `curl -sk $(cat ${CLAUDE_SKILL_DIR}/display/.scheme 2>/dev/null || echo http)://localhost:${DND_DISPLAY_PORT:-5001}/ping` — reachable or unreachable (the port is 5001 unless `DND_DISPLAY_PORT` is set)
 - No argument → print quick-start instructions
 
 ---

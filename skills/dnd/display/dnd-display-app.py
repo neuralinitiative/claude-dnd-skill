@@ -43,7 +43,7 @@ _ROOT         = os.path.dirname(_HERE)
 SCRIPTS_DIR   = os.path.join(_ROOT, "scripts")
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
-from runtime_paths import rt          # resolves <data-root>/.runtime
+from runtime_paths import rt, display_port   # <data-root>/.runtime; DND_DISPLAY_PORT
 LOG_FILE      = rt("text_log.json")
 
 # SRD lookup module — degrades silently if dataset not built
@@ -132,6 +132,11 @@ if _LAN_MODE:
     sys.argv.remove("--lan")   # prevent Flask from seeing an unknown flag
 if _TLS_MODE:
     sys.argv.remove("--tls")
+
+# Port 5001 unless DND_DISPLAY_PORT says otherwise; send.py, push_stats.py and
+# the other clients read the same variable, so a second display (or a test
+# one) can run beside a live table without either reaching the other.
+PORT: int = display_port()
 
 
 def _get_or_create_token() -> str:
@@ -2824,13 +2829,13 @@ if __name__ == "__main__":
         pass
 
     if _LAN_MODE:
-        print(f"DnD DM Display — LAN mode (0.0.0.0:5001) [{scheme.upper()}]")
-        print(f"  Local:  {scheme}://localhost:5001")
+        print(f"DnD DM Display — LAN mode (0.0.0.0:{PORT}) [{scheme.upper()}]")
+        print(f"  Local:  {scheme}://localhost:{PORT}")
         print("  Token stored at:", TOKEN_FILE)
         print("  POST endpoints require X-DND-Token header (send.py/push_stats.py handle this automatically)")
         print()
     else:
-        print(f"DnD DM Display — Flask server starting on {scheme}://localhost:5001")
-        print(f"Open {scheme}://localhost:5001 in your browser, then Chromecast the tab.")
+        print(f"DnD DM Display — Flask server starting on {scheme}://localhost:{PORT}")
+        print(f"Open {scheme}://localhost:{PORT} in your browser, then Chromecast the tab.")
         print()
-    app.run(host=host, port=5001, threaded=True, debug=False, ssl_context=ssl_ctx)
+    app.run(host=host, port=PORT, threaded=True, debug=False, ssl_context=ssl_ctx)

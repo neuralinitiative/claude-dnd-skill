@@ -388,6 +388,8 @@ bash ${CLAUDE_SKILL_DIR}/display/start-display.sh --lan --tls
 
 Then open `http://localhost:5001` in your browser. HTTP is the default — no certificate warnings. For LAN devices use the IP URL printed at startup (e.g. `http://192.168.1.x:5001`). Use `--tls` only when the network is public or untrusted.
 
+The display uses port 5001 by default. If that port is taken, or you want a second display next to a running one, set `DND_DISPLAY_PORT` in the environment Claude Code runs in (e.g. `export DND_DISPLAY_PORT=5002`); the display and every script that talks to it read the same variable. See [the display README](skills/dnd/display/README.md) for running two displays at once.
+
 ### Viewing Options
 
 Open the display URL in a browser, then choose how to show it:

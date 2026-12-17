@@ -19,6 +19,7 @@ import urllib.request
 
 DISPLAY_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(DISPLAY_DIR, "..", "scripts"))
+sys.path.insert(0, DISPLAY_DIR)
 PUSH = os.path.join(DISPLAY_DIR, "push_stats.py")
 
 try:
@@ -27,6 +28,11 @@ try:
 except Exception:
     RT = os.path.join(os.environ.get("DND_CAMPAIGN_ROOT", os.path.expanduser("~/.claude/dnd")), ".runtime")
 os.makedirs(RT, exist_ok=True)
+
+# Read the port before taking over the wait loop: a bad DND_DISPLAY_PORT stops
+# here with its error instead of vanishing in the best-effort POST at the end.
+from runtime_paths import display_port  # noqa: E402
+PORT = display_port()
 
 QFILE = os.path.join(RT, ".input_queue")
 SESSION_FILE = os.path.join(RT, ".autorun-session")
@@ -97,7 +103,7 @@ if content:
             ctx = ssl.create_default_context()
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
-        req = urllib.request.Request(f"{scheme}://localhost:5001/queue/consumed",
+        req = urllib.request.Request(f"{scheme}://localhost:{PORT}/queue/consumed",
                                      data=b"", method="POST",
                                      headers={"X-DND-Token": token} if token else {})
         urllib.request.urlopen(req, timeout=1, context=ctx)
