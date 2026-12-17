@@ -227,7 +227,7 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
 
       > "This campaign is legacy ({session_count} sessions, {archive_count} archive entries). Now that `graph.json` is the canonical source for faction memberships, NPC dispositions, and typed-edge relationships, I can do a one-time pass to trim the existing `## Continuity Archive` entries of relational restatements that the graph now answers. Mechanical changes, plot beats, atmospheric/decision moments, and disclosed information stay in full. Estimated reduction: 5–30% of archive bytes (varies by how relational vs. content-heavy your existing entries are). Backup is already at `<backup-path>`. Proceed? [y/n]"
 
-      - `y` → trim each archive entry surgically; keep the bullet structure; remove ONLY pure-relational restatements (e.g. "X is allied with Y", "Z saw the party's faces", "W is a member of faction F") that have a corresponding edge in the just-initialized graph. Preserve: XP/level/items/HP, plot beats ("Beat 2a sealed"), atmospheric moments, disclosed content, calibration material, off-screen world events. Add a one-line note at the top of `## Continuity Archive`: *"Compressed YYYY-MM-DD (graph init pass). Relational state is canonical in graph.json — entries below preserve mechanical changes, plot beats, disclosed content, atmospheric/decision moments, and calibration material."*
+      - `y` → trim each archive entry surgically (with `cold_archive: on`, the entries are in `continuity-archive.md`); keep the bullet structure; remove ONLY pure-relational restatements (e.g. "X is allied with Y", "Z saw the party's faces", "W is a member of faction F") that have a corresponding edge in the just-initialized graph. Preserve: XP/level/items/HP, plot beats ("Beat 2a sealed"), atmospheric moments, disclosed content, calibration material, off-screen world events. Add a one-line note at the top of `## Continuity Archive`: *"Compressed YYYY-MM-DD (graph init pass). Relational state is canonical in graph.json — entries below preserve mechanical changes, plot beats, disclosed content, atmospheric/decision moments, and calibration material."*
       - `n` → leave the archive untouched. The going-forward compression rule (per `/dm:dnd save`) still applies to NEW entries from this session forward.
 
       For fresh (non-legacy) campaigns: skip the offer entirely — there's nothing to compress yet, and the going-forward rule covers all future entries.
@@ -388,7 +388,7 @@ Then update `## Faction Moves` in state.md: for each active faction, answer *"wh
 2. Also write `"$(python3 "${CLAUDE_SKILL_DIR}/scripts/paths.py" campaign-dir "<name>")/session-tail.md"` (human-readable snapshot — companion to the JSON, used as fallback during /dm:dnd load if JSON read fails).
 
 **Session log archival (run on every save after session count > 3):**
-session-log.md keeps only the **2 most recent full session entries**. Older entries move to `session-log-archive.md` (append, never delete). Before archiving each entry, extract a 3–5 bullet continuity summary and write it to `## Continuity Archive` in state.md. Format:
+session-log.md keeps only the **2 most recent full session entries**. Older entries move to `session-log-archive.md` (append, never delete). Before archiving each entry, extract a 3–5 bullet continuity summary and write it to `## Continuity Archive` in state.md. With `cold_archive: on`, then run `python3 ${CLAUDE_SKILL_DIR}/scripts/migrate_continuity_archive.py <campaign-name> --yes`: it moves the bullets to `continuity-archive.md`, keeps each heading in state.md as the index, and tags each `npcs.md` row and `world.md` place an entry names with `(archive: S<N>)`. For an alias, link it in the summary (`[[Hesk Varlow|the ferryman]]`) or add the session to the tag by hand. Format:
 
 ```markdown
 ### Session N — [date] — [one-line location/event label]
@@ -416,7 +416,7 @@ session-log.md keeps only the **2 most recent full session entries**. Older entr
 
 Treat each bullet as one sentence with one job. If the only job is "restate a graph edge", drop it. If it carries content + edge, keep the content half. The graph is queried at `/dm:dnd load` step 5; the archive is queried for chronological narrative + mechanical state — they should not overlap.
 
-The continuity summary is what stays hot in context. The full verbose log is in the archive, readable on `/dm:dnd recap` or explicit request. When a past detail surfaces mid-scene, check `## Continuity Archive` first, then `/dm:dnd graph scene-context` for relational context, then read session-log-archive.md if more depth is needed.
+The continuity summary is what stays hot in context. The full verbose log is in the archive, readable on `/dm:dnd recap` or explicit request. When a past detail surfaces mid-scene, check `## Continuity Archive` first (with `cold_archive: on`, that session's entry in `continuity-archive.md`), then `/dm:dnd graph scene-context` for relational context, then read session-log-archive.md if more depth is needed.
 
 **Campaign-graph relationship-shift sweep:** before completing the save, scan this session's narration for relationship shifts that weren't captured live via `/dm:dnd graph add-edge` / `close-edge`. Look for moments matching these patterns:
 
@@ -789,7 +789,7 @@ Manage the dynamic campaign arc. The `advance`/`revise`/`new` subcommands are ac
 
   Procedure:
   1. Read the completed arc's `resolution` field — this is now the world's baseline.
-  2. Read `## DM Notes`, `## World State`, `## Faction Moves`, and any `## Continuity Archive` entries to understand what the world looks like post-resolution.
+  2. Read `## DM Notes`, `## World State`, `## Faction Moves`, and any `## Continuity Archive` entries (with `cold_archive: on`, in `continuity-archive.md`) to understand what the world looks like post-resolution.
   3. Derive the new arc from **the consequences** of what just resolved. Ask: *what problem did solving the last arc create? What power vacuum formed? What did the party's victory cost that now has to be reckoned with? What was ignored because the last arc demanded all attention?*
   4. Generate a new full arc (theme, resolution, acts 1–3, 6 beats) using the same format as the initial arc. The new theme must be meaningfully different from the previous one — same world, new lens.
   5. Archive the completed arc: move the current `acts` block, `theme`, and `resolution` into a new `## Arc History` section in state.md under `arc_N` (numbered), with a one-line summary of how it resolved.
@@ -966,3 +966,15 @@ Toggle the behind-the-scenes continuity checkpoint. Writes `autosave: on|off` to
 **Off:** write `autosave: off`. Confirm: *"Autosave off — I'll only persist on /dm:dnd save and /dm:dnd end."*
 
 **Why turn-count, not a context percentage:** the model cannot see its own context-usage level, so there is no reliable "save at 80% full" trigger from inside the skill. The cadence is keyed on turns instead, tuned to fire well before auto-compaction.
+
+---
+
+## `/dm:dnd cold-archive on` / `/dm:dnd cold-archive off`
+
+Trade some recall for a lighter load. Writes `cold_archive: on|off` to `state.md → ## Session Flags`. **Default is off.** Off, `## Continuity Archive` stays in `state.md` and is read at every load: that is how an NPC from an early session remembers the party later without anyone asking. On, its entries live in `continuity-archive.md`, which load never reads, and `state.md` keeps one `### Session N — date — label` heading per archived session as an index. When an index heading touches the scene, read that entry before narrating.
+
+**On:** run `python3 ${CLAUDE_SKILL_DIR}/scripts/migrate_continuity_archive.py <campaign-name> --on --yes`. It backs up `state.md`, moves the entries word for word and writes the flag. Confirm: *"Cold archive on — past sessions load as an index; I'll open an entry when it comes up."*
+
+**Off:** run `python3 ${CLAUDE_SKILL_DIR}/scripts/migrate_continuity_archive.py <campaign-name> --off --yes`. The entries go back under `## Continuity Archive`, the `(archive: …)` tags go, and the file is kept as a backup. Confirm: *"Cold archive off — the whole archive loads with state.md again."*
+
+Toggle with this command, not by editing the flag: the script moves the entries. If it fails, tell the DM what it printed: it refuses before writing anything, and backs up before it writes.

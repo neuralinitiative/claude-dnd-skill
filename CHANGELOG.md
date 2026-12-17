@@ -101,6 +101,20 @@ after `calendar.py` moves time, and a dice request made with `--wait` gives up a
   Its runs now post to a throwaway stub server, and `tests/__init__.py` points every script the suite
   runs (`tracker.py` and `calendar.py` push through `push_stats.py` and `send.py`) at an unused port,
   whatever `DND_DISPLAY_PORT` the user has set.
+- **Opt-in cold archive: `/dm:dnd cold-archive on|off`.** `/dm:dnd load` reads `state.md` in full, and every
+  archived session adds its 3–5 bullet summary to `state.md → ## Continuity Archive`, so the load grows with the
+  campaign. That archive is the DM's long memory, so it stays where it is by default. A table that would rather
+  trade some recall for a lighter load can turn on `cold_archive: on` (in `## Session Flags`, like `autosave`):
+  the summaries move word for word to `continuity-archive.md`, read only when a past event comes up, and
+  `state.md` keeps one `### Session N — date — label` heading per archived session as an index; each NPC row in
+  `npcs.md` and place in `world.md` that an entry names, or links (`[[Name|alias]]`), is tagged `(archive: S4, S9)`.
+  Turning it on
+  backs up `state.md` first and merges into an existing file instead of overwriting it; `/dm:dnd save` keeps the
+  index current; turning it off moves the summaries back and keeps the file as a backup. New script
+  `migrate_continuity_archive.py` (`--on`, `--off`, `--check`, `--yes`) and template
+  `templates/continuity-archive.md`; `--check` also names untagged NPC rows whose role an entry uses, so the alias
+  can be linked. `campaign_search.py` searches the file by default (key `continuity`) and
+  `npc_rename.py` renames in it. Off, nothing changes.
 
 ### Fixed
 - **The Gemini API key no longer travels in the request URL.** `tts.py` called

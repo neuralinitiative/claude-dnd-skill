@@ -4,7 +4,8 @@ npc_rename.py — rename a character (NPC or PC) across an entire campaign.
 Updates every file the name appears in, atomically, with backup-first safety:
   - npcs.md, npcs-full.md
   - state.md (every section — Current Situation, Live State Flags, Active
-    Quests, Recent Events, Faction Moves, Continuity Archive, DM Notes)
+    Quests, Recent Events, Faction Moves, DM Notes)
+  - continuity-archive.md (the archived session summaries)
   - session-log.md (current sessions)
   - characters/<slug>.md (renames file too if PC) + global roster mirror
   - graph.json (renames node by name; edges preserved — they reference IDs)
@@ -101,6 +102,9 @@ def random_name(taken_slugs: set[str]) -> str:
 # ── File-set discovery ────────────────────────────────────────────────────
 
 _TEXT_FILES_ALWAYS = ["npcs.md", "npcs-full.md", "state.md",
+                      # With cold_archive on, the Continuity Archive lives
+                      # here instead of in state.md; rename it there too.
+                      "continuity-archive.md",
                       "session-log.md", "world.md",
                       "session_tail.json"]  # display companion's last-N events
 _TEXT_FILES_OPTIONAL = ["session-log-archive.md"]
