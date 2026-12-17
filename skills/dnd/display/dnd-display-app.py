@@ -20,12 +20,14 @@ Endpoints:
     GET  /srd-lookup           → look up a spell/item/feature/condition by name
 """
 
+import errno
 import hmac
 import json
 import os
 import queue
 import re
 import secrets
+import stat
 import subprocess
 import sys
 import threading
@@ -59,8 +61,9 @@ except Exception:
 import functools as _functools
 import script_ranges
 
-from paths import find_campaign as _find_campaign
-from name_registry import slug as _registry_slug
+from paths import find_campaign as _find_campaign, campaign_dir as _campaign_dir
+# file_stems: the name as given, then its slugs (Ann Lee → ann-lee, ann_lee).
+from name_registry import file_stems as _file_stems
 from utf8io import read_text as _read_text
 
 # Audio module — degrades silently if numpy not installed
@@ -439,7 +442,10 @@ def _token_ok() -> bool:
 app = Flask(__name__)
 
 app.config['TEMPLATES_AUTO_RELOAD'] = True
-CORS(app)
+# Any origin may call the display's routes, except the player journal: in
+# localhost mode it has no token, so a page from another site could read a
+# player's notes. The phone's page is same-origin and needs no CORS.
+CORS(app, resources={r"^/(?!journal(?:/|$)).*": {}})
 
 # Wire audio broadcast after _broadcast is defined (see bottom of file)
 # — done lazily via set_broadcast() called after app is created.
@@ -2429,6 +2435,21 @@ def dice_request_cancel(request_id):
     return jsonify({"results": results}), 200
 
 
+def _active_campaign() -> str:
+    """The active campaign's name from CAMP_FILE, or "" when there is none.
+
+    Sanitised with the same allowlist + length cap as a character name.
+    CAMP_FILE is writable by anyone inside the LAN+token trust boundary (via
+    push_stats.py --set-campaign), so a malicious value here could pivot to
+    arbitrary `<name>.md` reads via os.path.join.
+    """
+    try:
+        camp = open(CAMP_FILE, encoding="utf-8").read().strip()
+    except Exception:
+        camp = ""
+    return re.sub(r"[^A-Za-z0-9_-]", "", camp)[:50]
+
+
 @app.route("/character/<character>", methods=["GET"])
 def get_character_sheet(character):
     """Return the markdown content of a PC sheet for the active campaign.
@@ -2449,32 +2470,13 @@ def get_character_sheet(character):
     if not _token_ok():
         return "Forbidden", 403
 
-    safe = re.sub(r"[^A-Za-z0-9 _-]", "", character).strip()[:50]
-    if not safe:
+    names = _file_stems(character)
+    if not names:
         return "Bad character name", 400
-
-    try:
-        camp = open(CAMP_FILE, encoding="utf-8").read().strip()
-    except Exception:
-        camp = ""
-    # Sanitise the campaign name with the same allowlist + length cap as the
-    # character argument. CAMP_FILE is writable by anyone inside the LAN+token
-    # trust boundary (via push_stats.py --set-campaign), so a malicious value
-    # here could pivot to arbitrary `<name>.md` reads via os.path.join.
-    camp = re.sub(r"[^A-Za-z0-9_-]", "", camp)[:50]
+    safe = names[0]
+    camp = _active_campaign()
 
     root = os.environ.get("DND_CAMPAIGN_ROOT", os.path.expanduser("~/.claude/dnd"))
-    # The phone asks by display name ("Ann Lee"); sheets are often saved under
-    # a slug: ann-lee.md, or ann_lee.md, the name npc_rename.py --type pc
-    # gives the file. Try the name as given, then each slug. npc_rename slugs
-    # the full name ("Zoë Hart" -> zoë_hart), so this one is taken from the
-    # name as sent; slug() keeps only word characters and "_", so it can hold
-    # no path separator or dot.
-    names = []
-    for n in (safe, re.sub(r"[^a-z0-9]+", "-", safe.lower()).strip("-"),
-              _registry_slug(character[:100])):
-        if n and n not in names:
-            names.append(n)
     candidates = []
     if camp:
         candidates += [os.path.join(root, "campaigns", camp, "characters", f"{n}.md") for n in names]
@@ -2490,6 +2492,190 @@ def get_character_sheet(character):
             return Response(body, mimetype="text/markdown; charset=utf-8")
 
     return f"No sheet found for '{safe}' in campaign '{camp}'", 404
+
+
+# ─── Player journal ───────────────────────────────────────────────────────────
+# <campaign>/journal/ holds the files players read on their phones. Visibility
+# is a folder rule: the DM keeps hidden prep anywhere else, so only fixed file
+# names inside journal/ are ever served, and a visible file can still hide a
+# part of itself inside Obsidian comments (%% … %%).
+
+# Every %% starts or ends a hidden part, code or not. The stripper parses no
+# markdown, so it can't misjudge what is code: it may hide more than
+# Obsidian's reading view, never less.
+_HIDDEN_RE = re.compile(r"%%.*?(?:%%|\Z)", re.S)
+
+
+def _strip_hidden(text: str) -> str:
+    """Remove Obsidian comments (%% … %%), inline or across lines.
+
+    An unclosed %% hides everything to the end of the file: a forgotten
+    closing marker must hide too much, never show what was meant to be hidden.
+    """
+    return _HIDDEN_RE.sub("", text)
+
+
+def _journal_file_ok(name: str) -> bool:
+    """A bare markdown file name: a stem of letters, marks and digits in any
+    script, spaces, "_" and "-", so no path separator and no dot in it."""
+    stem, _, ext = name.rpartition(".")
+    return (ext == "md" and bool(stem) and (unicodedata.category(stem[0])[0] in "LN" or stem[0] == "_")
+            and all(unicodedata.category(c)[0] in "LMN" or c in " _-" for c in stem))
+
+# Where the OS can, journal/ is opened once without following a link, and
+# each file is opened inside that open folder, so swapping journal/ for a
+# link mid-request changes nothing. Elsewhere (Windows) both are resolved
+# with realpath, which also sees through a junction.
+_JOURNAL_DIR_FD = (hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
+                   and os.open in os.supports_dir_fd)
+
+
+# A Windows link or junction is a "name surrogate" reparse point. Other
+# reparse points, such as cloud files (OneDrive), are ordinary files here.
+_LINK_REPARSE_TAGS = (getattr(stat, "IO_REPARSE_TAG_SYMLINK", 0xA000000C),
+                      getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003))
+
+
+def _is_link_stat(st) -> bool:
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) in _LINK_REPARSE_TAGS
+
+
+def _read_journal_file(camp_dir: str, names: list):
+    """Bytes of the first of `names` that is a regular file directly inside
+    <camp_dir>/journal/, reached through no link; None if there is none.
+
+    A missing file, a link or anything but a regular file (a FIFO is skipped
+    without blocking) counts as absent and the next name is tried. A file
+    that is there but can't be read raises OSError: the caller reports it
+    rather than serve another file. A hard link is served like any file:
+    making one is a deliberate act by the DM, unlike a stray link.
+    """
+    absent = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
+    journal = os.path.join(camp_dir, "journal")
+    if _JOURNAL_DIR_FD:
+        try:
+            folder = os.open(journal, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except (OSError, ValueError):
+            return None
+        try:
+            for name in names:
+                try:
+                    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+                except ValueError:
+                    continue
+                except OSError as e:
+                    if e.errno in absent:
+                        continue
+                    raise
+                try:
+                    f = os.fdopen(fd, "rb")
+                except BaseException:
+                    os.close(fd)
+                    raise
+                with f:
+                    if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                        return f.read()
+            return None
+        finally:
+            os.close(folder)
+    # Without dir_fd: refuse a link or junction for journal/ or the file,
+    # check by realpath that the file sits directly in the campaign's own
+    # journal/, and make sure the file opened is the file checked (samestat
+    # compares st_dev and st_ino as Python ints, so 128-bit file IDs too).
+    try:
+        if _is_link_stat(os.lstat(journal)):
+            return None
+    except (OSError, ValueError):
+        return None
+    real = os.path.normcase(os.path.realpath(journal))
+    if real != os.path.normcase(os.path.join(os.path.realpath(camp_dir), "journal")):
+        return None
+    for name in names:
+        path = os.path.join(journal, name)
+        try:
+            checked = os.lstat(path)
+        except ValueError:
+            continue
+        except OSError as e:
+            if e.errno in absent:
+                continue
+            raise
+        if (_is_link_stat(checked) or not stat.S_ISREG(checked.st_mode)
+                or os.path.normcase(os.path.dirname(os.path.realpath(path))) != real):
+            continue
+        with open(path, "rb") as f:
+            if os.path.samestat(os.fstat(f.fileno()), checked):
+                return f.read()
+    return None
+
+
+def _serve_journal_file(names: list, missing: str):
+    """Serve one fixed file from the active campaign's journal/ folder.
+
+    Every journal route serves through this function, and nothing else in the
+    campaign folder (state.md, npcs.md, world.md, dm/ — the DM's hidden prep)
+    is reachable from it. `names` are bare file names the route builds, tried
+    in order; the first regular file found is returned as text/markdown with
+    its hidden parts (%% … %%) stripped, so they never leave the machine.
+
+    - A name with a path separator or a leading dot is refused.
+    - No link is followed, neither journal/ nor the file: a link would
+      publish a file kept outside the folder.
+
+    Returns (`missing`, 404) when none of the names exists, and a 500 when
+    one exists but can't be read.
+    """
+    camp = _active_campaign()
+    if not camp:
+        return "No active campaign", 404
+    try:
+        raw = _read_journal_file(str(_campaign_dir(camp)),
+                                 [n for n in names if _journal_file_ok(n)])
+    except OSError:
+        return "Read error", 500
+    if raw is None:
+        return missing, 404
+    body = _strip_hidden(raw.decode("utf-8", errors="replace"))
+    resp = Response(body, mimetype="text/markdown")   # Flask adds charset=utf-8
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
+
+
+def _journal_access_ok() -> bool:
+    """The token check for a journal route, plus, in localhost mode (no
+    token), a check that the request is addressed to this machine. A page on
+    another site can point its own name at 127.0.0.1 (DNS rebinding); the
+    browser then treats the display as that site, but the Host header still
+    carries the other site's name."""
+    if not _token_ok():
+        return False
+    if _lan_token is not None:
+        return True
+    host = request.host.lower()
+    host = host[:host.index("]") + 1] if host.startswith("[") and "]" in host else host.split(":")[0]
+    return host in _LOCAL_HOSTS
+
+
+@app.route("/journal/notes/<character>", methods=["GET"])
+def get_journal_notes(character):
+    """Return a character's notes, journal/<name>-notes.md, as text/markdown.
+
+    Used by the Notes tab of a phone opened as that character. <name> is
+    found the way the Sheet tab finds a sheet: the name as given, then its
+    slugs (Ann Lee -> ann-lee-notes.md). Devices aren't bound to characters,
+    so any client with the token can read any character's notes; the docs
+    tell the DM to keep secrets out of them.
+    """
+    if not _journal_access_ok():
+        return "Forbidden", 403
+    names = _file_stems(character)
+    if not names:
+        return "Bad character name", 400
+    return _serve_journal_file([f"{n}-notes.md" for n in names], "No notes yet")
 
 
 @app.route("/device/approve", methods=["POST"])

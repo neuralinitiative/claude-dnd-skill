@@ -7,6 +7,7 @@ Updates every file the name appears in, atomically, with backup-first safety:
     Quests, Recent Events, Faction Moves, Continuity Archive, DM Notes)
   - session-log.md (current sessions)
   - characters/<slug>.md (renames file too if PC) + global roster mirror
+  - journal/*-notes.md, the players' notes (a PC's own notes file moves too)
   - graph.json (renames node by name; edges preserved — they reference IDs)
 
 session-log-archive.md is left untouched by default (historical accuracy)
@@ -25,7 +26,8 @@ Flags:
     --dry-run         show hits without writing
     --yes             skip confirmation prompt
     --type            npc (default) | pc — pc rename also moves the
-                      character file and updates the global roster
+                      character file and the player's notes file, and
+                      updates the global roster
     --include-archive also rename in session-log-archive.md (default: skip
                       to preserve historical accuracy; an audit note is
                       added to the archive top either way)
@@ -35,16 +37,19 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import pathlib
 import random
 import re
 import shutil
+import stat
 import subprocess
 import sys
 
 import script_ranges
 from paths import find_campaign, characters_dir, _root
-from name_registry import slug, all_taken_slugs, add as registry_add, retire as registry_retire
+from name_registry import (slug, file_stems, hyphen_slug, all_taken_slugs, add as registry_add,
+                           retire as registry_retire)
 from utf8io import read_text, TextDecodeError
 
 # Windows UTF-8 fix: default piped stdout is cp936/GBK, which mangles Chinese
@@ -151,6 +156,22 @@ def _name_variants(name: str) -> list[str]:
     return variants
 
 
+# A Windows junction is a link too (a "name surrogate" reparse point); other
+# reparse points, such as cloud files, are ordinary files.
+_LINK_REPARSE_TAGS = (getattr(stat, "IO_REPARSE_TAG_SYMLINK", 0xA000000C),
+                      getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003))
+
+
+def _is_link(path: pathlib.Path) -> bool:
+    """A symlink, or on Windows a junction: the display follows neither in
+    journal/, so the rename doesn't either."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) in _LINK_REPARSE_TAGS
+
+
 def _files_to_scan(camp_dir: pathlib.Path,
                    include_archive: bool) -> list[pathlib.Path]:
     out = []
@@ -158,6 +179,12 @@ def _files_to_scan(camp_dir: pathlib.Path,
         f = camp_dir / name
         if f.exists():
             out.append(f)
+    # The players' notes (journal/<name>-notes.md), one file per character.
+    # Like the display, follow no link there: it could lead anywhere.
+    journal = camp_dir / "journal"
+    if journal.is_dir() and not _is_link(journal):
+        out.extend(sorted(f for f in journal.glob("*-notes.md")
+                          if f.is_file() and not _is_link(f)))
     if include_archive:
         for name in _TEXT_FILES_OPTIONAL:
             f = camp_dir / name
@@ -314,6 +341,45 @@ def add_archive_audit_note(camp_dir: pathlib.Path, old: str, new: str,
 
 # ── Main flow ─────────────────────────────────────────────────────────────
 
+def _notes_move(camp_dir: pathlib.Path, old: str, new: str):
+    """Plan the move of a PC's notes file, journal/<stem>-notes.md.
+
+    The display finds a notes file by the name as given, then its slugs
+    (name_registry.file_stems), so the old file is looked for under the same
+    stems: the file the phone showed before the rename is the one that moves.
+    It moves to the hyphen slug of the new name (zoë-hart-notes.md), the form
+    the DM is told to use. Returns (src, dst, kept):
+      - src None: nothing to move (or it is found under the new name as it is);
+      - kept: a file already at dst, or found under the new name, which is
+        never overwritten, so the move is skipped;
+      - dst None: the new name gives no file name, so the file stays.
+    """
+    journal = camp_dir / "journal"
+    if _is_link(journal):
+        return None, None, None              # the display doesn't read it either
+    src = next((f for f in (journal / f"{s}-notes.md" for s in file_stems(old))
+                if f.is_file() and not _is_link(f)), None)
+    if src is None:
+        return None, None, None
+    stem = hyphen_slug(new)
+    dst = journal / f"{stem}-notes.md" if stem else None
+    under_new = ([dst] if dst else []) + [journal / f"{s}-notes.md" for s in file_stems(new)]
+    kept = next((f for f in under_new if os.path.lexists(f)), None)
+    if kept is not None and kept.exists() and kept.samefile(src):
+        return None, None, None      # the display already finds it under the new name
+    return src, dst, kept
+
+
+def _print_notes_plan(src, dst, kept, indent: str) -> None:
+    if kept is not None:
+        print(f"{indent}WARNING: journal/{kept.name} already exists: "
+              f"journal/{src.name} stays where it is (merge them by hand)")
+    elif dst is None:
+        print(f"{indent}WARNING: the new name gives no file name: journal/{src.name} stays where it is")
+    else:
+        print(f"{indent}journal/{src.name} → journal/{dst.name}")
+
+
 def _read_session_count(camp_dir: pathlib.Path) -> int:
     state = camp_dir / "state.md"
     if not state.exists():
@@ -406,6 +472,9 @@ def main() -> int:
             print(f"  characters/{slug(args.old)}.md → characters/{slug(new_name)}.md")
             print(f"  WARNING: PC rename also updates global roster at "
                   f"{characters_dir() / (slug(args.old) + '.md')}")
+        notes_src, notes_dst, notes_kept = _notes_move(camp_dir, args.old, new_name)
+        if notes_src:
+            _print_notes_plan(notes_src, notes_dst, notes_kept, "  ")
 
     if args.dry_run:
         print("\n  --dry-run set; no writes performed.")
@@ -452,6 +521,13 @@ def main() -> int:
                 shutil.copy(new_pc, global_new)
                 global_old.unlink()
                 print(f"    global roster updated")
+        # The player's notes follow the character, unless notes are already
+        # kept under the new name: those are never overwritten.
+        notes_src, notes_dst, notes_kept = _notes_move(camp_dir, args.old, new_name)
+        if notes_src:
+            if notes_kept is None and notes_dst is not None:
+                notes_src.rename(notes_dst)
+            _print_notes_plan(notes_src, notes_dst, notes_kept, "    ")
 
     # Archive audit note (only if NOT including archive in rename)
     if not args.include_archive:

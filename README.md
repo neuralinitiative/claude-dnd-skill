@@ -74,6 +74,7 @@ If you're on Claude Code, you're in the right place.
 - <img src="skills/dnd/display/icons/location.png" height="18"> **17 scene types** — auto-detected from narration keywords — tavern, dungeon, ocean, crypt, arcane, glacier, and more
 - <img src="skills/dnd/display/icons/spellbook.png" height="18"> **Clickable character sheets** — tap any sidebar card to open a full character sheet modal (attacks, features, inventory); works on phones and tablets via LAN
 - <img src="skills/dnd/display/icons/spellbook.png" height="18"> **SRD spell/feature lookup** — click any spell or feature name in a character sheet to view its full description; bundled 5e dataset with supplemental entries for non-SRD content (Xanathar's, Tasha's, subclass features); wikidot fallback link shown for anything not in the local data
+- <img src="skills/dnd/display/icons/scroll.png" height="18"> **Player notes on each phone** — a Notes tab shows each player their own notes from the campaign's `journal/` folder, kept current while it is open; the DM writes in them only when asked, and anything inside `%% … %%` stays off the phones
 - <img src="skills/dnd/display/icons/crystal_ball.png" height="18"> **DM Help button** — click the ◈ button on the display for an on-demand contextual hint or warning; generated from the current scene without per-turn token overhead
 - <img src="skills/dnd/display/icons/potion.png" height="18"> **Tutor / learning mode** — enable per-session for automatic hint blocks after every scene, decision point, and roll; ideal for players new to D&D
 - <img src="skills/dnd/display/icons/chat.png" height="18"> **Spoken narration** — tap the speaker on any narration block to hear it read aloud. With a Google AI Studio key in `GEMINI_API_KEY` it uses Gemini TTS, and each clip is cached on disk so replaying a block makes no second request; without one it falls back to the browser's own speech synthesis, so narration audio works with no key, no account setup and no cost. The fallback is not necessarily offline — Chrome and Edge synthesize their best voices on the vendor's servers — but nothing is configured, billed, or sent to Gemini
@@ -660,6 +661,8 @@ If `sheet` is omitted, the modal still opens but shows only the stats visible in
 
 A phone opened as a character (`?char=<Name>`) also has a **Sheet** tab that shows that character's file from the campaign's `characters/` folder, word for word. The file is found under the name as given (`characters/Aldric Vane.md`) or its slug: `aldric-vane.md`, or `aldric_vane.md`, the name `npc_rename.py --type pc` gives it. The global roster (`~/.claude/dnd/characters/`) is the fallback. Keep anything that player must not read in `state.md → ## DM Notes`, not in their sheet.
 
+A **Notes** tab beside it shows that player's own notes: `journal/<name>-notes.md` in the campaign folder, found the same way (`journal/aldric-vane-notes.md`). It reads the file when opened and again every 20 seconds while it stays open, so a note the DM adds appears without a reload. The notes belong to the player; the DM writes in them only when that player asks, starting the file from `templates/character-notes.md`. The display serves only these fixed files from `journal/`, never anything else in the campaign folder, and strips any part inside an Obsidian comment (`%% … %%`) before the file leaves the machine (every `%%` starts or ends a hidden part, even inside code, so don't write `%%` in a journal file except to hide something). Notes never show on the shared screen, but any device that can open the display can read every character's notes, so secrets stay in `state.md` or a `dm/` folder.
+
 A speed pushed as a number is shown in feet (`30` → `30 ft`); a speed with its own unit (`"9 m"`, `"30 ft, fly 60 ft"`) is shown as written.
 
 Clicking a spell or feature name inside the sheet opens a description modal sourced from the bundled SRD dataset. Scaling progressions (e.g. Sneak Attack damage) automatically collapse to the character's current level. If a spell or feature isn't in the core SRD dataset, a link to the relevant page on D&D 5e Wiki is shown instead. To extend the local dataset with non-SRD content from a character file:
@@ -829,6 +832,7 @@ ${CLAUDE_SKILL_DIR}/
 │       └── index.html        # Browser frontend
 └── templates/
     ├── character-sheet.md
+    ├── character-notes.md
     ├── state.md
     ├── world.md
     ├── npcs.md
@@ -841,6 +845,8 @@ ${CLAUDE_SKILL_DIR}/
 ├── session-log.md            # Session history and recaps (last 2 sessions; older archived)
 ├── session-log-archive.md    # Full session history archive
 ├── session_tail.json         # Last session's display tail — replayed on load
+├── journal/                  # Player-visible: shown on the players' phones
+│   └── aldric-notes.md       # Aldric's own notes (Notes tab of Aldric's phone)
 └── characters/
     ├── Aldric.md
     └── Mira.md
