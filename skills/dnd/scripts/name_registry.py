@@ -43,6 +43,7 @@ import json
 import pathlib
 import re
 import sys
+import unicodedata
 
 from paths import campaigns_dir, characters_dir, _root
 from utf8io import read_text, TextDecodeError
@@ -64,6 +65,20 @@ def _today() -> str:
     return datetime.date.today().isoformat()
 
 
+def _name_char(ch: str) -> bool:
+    """A letter, a combining mark or a digit, in any script. Marks count:
+    Devanagari and Thai vowel signs are marks, and dropping them changes the
+    name (किरण, Kiran, would become करण, Karan)."""
+    return unicodedata.category(ch)[0] in "LMN"
+
+
+def _lower(text: str) -> str:
+    """str.lower(), which keeps a Greek final sigma (ΣΟΦΙΑΣ -> σοφιας),
+    without the one mark lowering adds: "İ" lowers to "i" plus a combining
+    dot, which would otherwise end up in the slug."""
+    return text.replace("\u0130", "i").lower()
+
+
 def slug(name: str) -> str:
     """Lowercase, snake_case slug. Drop punctuation; collapse whitespace.
 
@@ -75,6 +90,54 @@ def slug(name: str) -> str:
     s = re.sub(r"[^\w\s]", "", s)            # drop remaining punctuation
     s = re.sub(r"\s+", "_", s).strip("_")    # collapse whitespace to _
     return s
+
+
+def _snake_slug(name: str) -> str:
+    """slug() that keeps combining marks (and normalizes to NFC): the file
+    lookup's own snake form, so a name such as किरण keeps its vowel sign.
+    slug() itself stays as it is: it keys the name registry."""
+    s = _lower(unicodedata.normalize("NFC", name).strip())
+    s = re.sub(r"\s*\([^)]*\)\s*", " ", s)
+    s = "".join(ch for ch in s if _name_char(ch) or ch.isspace() or ch == "_")
+    return re.sub(r"\s+", "_", s).strip("_")
+
+
+def _given_name(name: str) -> str:
+    """The name as given, kept to letters, marks and digits in any script,
+    spaces, "_" and "-": nothing that can form a path (no separator, no dot)."""
+    name = unicodedata.normalize("NFC", name)
+    return "".join(ch for ch in name if _name_char(ch) or ch in " _-").strip()[:50]
+
+
+def hyphen_slug(name: str) -> str:
+    """Lowercase, hyphenated slug that keeps letters in any script:
+    "Ann Lee" -> ann-lee, "Zoë Hart" -> zoë-hart, "İpek" -> ipek. The form
+    the DM is told to give a player's notes file (journal/<slug>-notes.md)."""
+    s = "".join(ch if _name_char(ch) else "-" for ch in _lower(_given_name(name)))
+    return re.sub(r"-+", "-", s).strip("-")
+
+
+def file_stems(name: str) -> list[str]:
+    """File-name stems a character's own files may go by, in lookup order.
+
+    A character file (characters/<stem>.md) or notes file
+    (journal/<stem>-notes.md) is asked for by display name ("Ann Lee") but is
+    often saved under a slug. The stems are the name as given ("Ann Lee"),
+    its hyphen slug (ann-lee) and its snake slug (ann_lee), all keeping
+    letters and combining marks in any script, so "Zoë Hart" never turns
+    into another character's "Zo Hart", nor Kiran (किरण) into Karan (करण).
+    For a name without marks the snake slug is slug(), the name
+    npc_rename.py --type pc gives a sheet. None of the stems can hold a path
+    separator or a dot. Returns [] for a name with nothing usable in it.
+    """
+    given = _given_name(name)
+    if not given:
+        return []
+    stems = []
+    for s in (given, hyphen_slug(name), _snake_slug(name[:100])):
+        if s and s not in stems:
+            stems.append(s)
+    return stems
 
 
 def _load() -> dict:

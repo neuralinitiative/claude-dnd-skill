@@ -48,6 +48,8 @@ def _harness(script: str) -> dict:
     prelude = """
 let isTyping = false;
 let charQueue = [];
+const DEFAULT_CHAR_DELAY = 36;
+let charDelay = DEFAULT_CHAR_DELAY;   // the typing delay sizes the valve's wait
 //: The valve path calls instantFlush() — stubbed so the harness exercises the
 //: real branch rather than crashing on a DOM function it has no use for.
 let instantFlushCalls = 0;
@@ -143,6 +145,31 @@ class BlockDeferralTests(unittest.TestCase):
         }, PENDING_BLOCK_MAX + 1200);
         """)
         self.assertEqual(r["landed"], 1, "a stalled reveal swallowed the block")
+
+    def test_a_slower_typewriter_waits_longer_but_still_releases(self):
+        """The phone types at twice the default delay. The valve waits twice
+        as long, so it gives up after as much narration, and still fires."""
+        r = _harness("""
+        charDelay = 72;
+        isTyping = true;            // never drains
+        const realNow = Date.now;
+        let skew = 0;               // moves the clock on instead of waiting
+        Date.now = () => realNow() + skew;
+        let landed = [];
+        let heldPastDefault = null;
+        _deferBlock(() => landed.push('dice'), false);
+        setTimeout(() => { skew = PENDING_BLOCK_MAX + 400; }, 100);
+        setTimeout(() => {
+          heldPastDefault = landed.length === 0;
+          skew = 2 * PENDING_BLOCK_MAX + 400;
+        }, 1000);
+        setTimeout(() => {
+          console.log(JSON.stringify({ heldPastDefault, landed: landed.length }));
+          process.exit(0);
+        }, 1900);
+        """)
+        self.assertTrue(r["heldPastDefault"], "the slower reveal was cut off at the default wait")
+        self.assertEqual(r["landed"], 1, "a stalled slow reveal swallowed the block")
 
     def test_order_is_preserved_across_held_blocks(self):
         r = _harness("""
