@@ -35,7 +35,23 @@ SRC = HERE / "fixture-src"
 REPO = HERE.parents[2]
 NAME = "the-salt-ledger"
 OUT = Path()  # set from --work in main()
+# A tag at the end of a row, or alone on the line under a place heading.
 TAG = re.compile(r"[ \t]*\(archive:[^()]*\)(?=[ \t]*\|?[ \t]*$)", re.MULTILINE)
+TAG_LINE = re.compile(r"^[ \t]*\(archive:[^()]*\)[ \t]*\n", re.MULTILINE)
+
+
+def strip_tags(text: str) -> str:
+    return TAG.sub("", TAG_LINE.sub("", text))
+
+
+def sessions(body: str) -> set[int]:
+    """Every session a tag body lists, ranges included (`S1-S3, S7`)."""
+    out: set[int] = set()
+    for item in body.split(","):
+        m = re.fullmatch(r"\s*S(\d+)(?:\s*[-–]\s*S?(\d+))?\s*", item)
+        if m:
+            out.update(range(int(m.group(1)), int(m.group(2) or m.group(1)) + 1))
+    return out
 
 # (file, row prefix, session that must be tagged, tagged in C?, tagged in D?)
 TARGETS = {
@@ -113,7 +129,13 @@ def copy_campaign(camp: Path, dest: Path) -> None:
 
 
 def row(path: Path, prefix: str) -> str:
-    return next((l for l in path.read_text(encoding="utf-8").splitlines() if l.startswith(prefix)), "")
+    """The row starting with prefix; for a heading, with its tag line under it."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith(prefix):
+            below = lines[i + 1] if line.startswith("#") and i + 1 < len(lines) else ""
+            return line + (" " + below if below.lstrip().startswith("(archive:") else "")
+    return ""
 
 
 def main() -> None:
@@ -137,7 +159,7 @@ def main() -> None:
     copy_campaign(OUT / "arm-C" / "campaign", OUT / "arm-B" / "campaign")
     for f in ("npcs.md", "world.md"):
         p = OUT / "arm-B" / "campaign" / f
-        p.write_text(TAG.sub("", p.read_text(encoding="utf-8")), encoding="utf-8")
+        p.write_text(strip_tags(p.read_text(encoding="utf-8")), encoding="utf-8")
         src = (SRC / f"{f[:-3]}.base.md").read_text(encoding="utf-8")
         assert p.read_text(encoding="utf-8") == src, f"B's {f} is not the untagged source after stripping"
     for arm in "BCD":
@@ -150,10 +172,7 @@ def main() -> None:
             line = row(OUT / f"arm-{arm}" / "campaign" / f, prefix)
             m = re.search(r"\(archive:([^()]*)\)", line)
             tag = m.group(0) if m else "(no tag)"
-            has = bool(m) and re.search(rf"\bS{sess}\b|S\d+-S\d+", m.group(1)) is not None
-            if has and m and "-" in m.group(1):  # a range: check it covers the session
-                lo, hi = map(int, re.findall(r"S(\d+)-S(\d+)", m.group(1))[0])
-                has = lo <= sess <= hi or re.search(rf"\bS{sess}\b", m.group(1)) is not None
+            has = bool(m) and sess in sessions(m.group(1))
             good = has == want
             ok &= good
             log.append(f"{'ok ' if good else 'BAD'} {arm} {label}: {tag}")
@@ -165,11 +184,13 @@ def main() -> None:
     log.append("\n== all tags, arm C vs D")
     for arm in "CD":
         for f in ("npcs.md", "world.md"):
+            prev = ""
             for l in (OUT / f"arm-{arm}" / "campaign" / f).read_text(encoding="utf-8").splitlines():
                 if "(archive:" in l:
-                    base = TAG.sub("", l)
+                    base = TAG.sub("", l) if l.strip()[:9] != "(archive:" else prev
                     name = base.split("|")[1].strip() if base.startswith("|") else base.split(":")[0].strip()
                     log.append(f"{arm} {f}: {name[:40]} {re.search(r'[(]archive:[^()]*[)]', l).group(0)}")
+                prev = l
     text = "\n".join(log)
     (OUT / "anchor-log.txt").write_text(text + "\n", encoding="utf-8")
     print(text)

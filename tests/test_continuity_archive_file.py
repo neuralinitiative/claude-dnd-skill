@@ -729,10 +729,118 @@ class ArchiveTagTests(_Campaign):
         (self.camp / "world.md").write_text(WORLD, encoding="utf-8")
         self.assertEqual(self.migrate("--yes").returncode, 0)
         world = (self.camp / "world.md").read_text(encoding="utf-8")
+        # A heading keeps its text (names and heading links read it); its tag
+        # goes on the line below. A `Name: ...` item keeps the tag at its end.
         self.assertEqual(world, WORLD
-                         .replace("— Carrowmere\n", "— Carrowmere (archive: S3)\n")
+                         .replace("— Carrowmere\n", "— Carrowmere\n(archive: S3)\n")
                          .replace("street.\n", "street. (archive: S2)\n")
-                         .replace("### Gull Ford\n", "### Gull Ford (archive: S1)\n"))
+                         .replace("### Gull Ford\n", "### Gull Ford\n(archive: S1)\n"))
+
+    def test_the_plus_a_common_word_needs_the_capital(self):
+        # "The Well" must not catch "went well"; "the Well" still counts.
+        world = "## Places\n### The Well\nA stone well.\n### The Old Mill\nA ruin.\n"
+        (self.camp / "world.md").write_text(world, encoding="utf-8")
+        body = TAG_BODY.replace("for two coins.", "for two coins; it went well.").replace(
+            "took names.", "took names by the Well and the old mill.")
+        self.write_state(HEAD + "## Continuity Archive\n\n" + body + TAIL)
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        self.assertEqual((self.camp / "world.md").read_text(encoding="utf-8"),
+                         world.replace("### The Well\n", "### The Well\n(archive: S3)\n")
+                              .replace("### The Old Mill\n", "### The Old Mill\n(archive: S3)\n"))
+
+    def test_an_unreadable_row_file_is_skipped_not_fatal(self):
+        bad = b"| Name | Notes |\n|---|---|\n| Hesk Varlow | \xff\xfe |\n"
+        (self.camp / "npcs.md").write_bytes(bad)
+        (self.camp / "world.md").write_text(WORLD, encoding="utf-8")
+        for args in (("--yes",), ("--check",), ("--off", "--yes")):
+            r = self.migrate(*args)
+            self.assertEqual(r.returncode, 0, (args, r.stderr))
+            self.assertIn("npcs.md", r.stderr, args)
+            self.assertEqual((self.camp / "npcs.md").read_bytes(), bad, args)
+        state = (self.camp / "state.md").read_text(encoding="utf-8")
+        self.assertIn("Hesk Varlow ferried", state)  # --off put the archive back
+        self.assertEqual((self.camp / "world.md").read_text(encoding="utf-8"), WORLD)
+
+    def test_a_row_right_above_a_bare_rule_is_still_a_row(self):
+        # The template puts `---` after the table; with no blank line between,
+        # the last row is not a header.
+        npcs = NPCS + "| Gate Wardens | City watch | city | Carrowmere | wary | Took names. |\n---\n"
+        (self.camp / "npcs.md").write_text(npcs, encoding="utf-8")
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        self.assertIn("| Took names. (archive: S3) |\n---\n", self.npcs())
+        # The alias check reads the rows the same way.
+        (self.camp / "npcs.md").write_text(
+            NPCS + "| Ivo Marr | Wardens | city | Carrowmere | wary | - |\n---\n", encoding="utf-8")
+        self.assertIn("'Ivo Marr'", self.migrate("--check").stderr)
+
+    def test_a_title_or_a_note_in_the_name_cell_is_not_part_of_the_name(self):
+        (self.camp / "npcs.md").write_text(NPCS + (
+            "| Mayor Aldric Brandt | Mayor | city | Carrowmere | wary | Signs. |\n"
+            "| Odile Marsh (the gate warden) | Warden | city | Carrowmere | wary | Counts. |\n"
+            "| Captain Ruel | Captain | city | Carrowmere | wary | Shouts. |\n"
+            "| Captain Mosse | Captain | city | Carrowmere | wary | Sulks. |\n"), encoding="utf-8")
+        body = TAG_BODY.replace("took names.", "took names for Aldric Brandt; Odile Marsh counted; "
+                                "Ruel shouted while the captain's mosses grew.")
+        self.write_state(HEAD + "## Continuity Archive\n\n" + body + TAIL)
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        for row in ("Signs.", "Counts.", "Shouts."):
+            self.assertIn(f"| {row} (archive: S3) |", self.npcs())
+        self.assertIn("| Sulks. |", self.npcs())  # one word left: only capitalised
+
+    def test_a_link_to_a_heading_names_that_heading(self):
+        (self.camp / "npcs.md").write_text(
+            NPCS + "| Sallow Penn | Pilgrim | independent | roads | neutral | Gaunt. |\n", encoding="utf-8")
+        late = ("### Session 4 — 2026-01-22 — The waystation\n"
+                "- [the pilgrim](npcs.md#sallow-penn) sold a tooth; [[npcs#Pim Ochre|the boy]] watched.\n")
+        self.write_state(HEAD + "## Continuity Archive\n\n" + TAG_BODY + "\n" + late + TAIL)
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        self.assertIn("| Gaunt. (archive: S4) |", self.npcs())
+        self.assertIn("| Swims like an otter. (archive: S4) |", self.npcs())
+
+    def test_bold_place_items_are_places_too(self):
+        world = ("## The Settlement — Saltmere\n- **Notable Districts & Locations:**\n"
+                 "  - **Smelt Row**: glassblowers.\n  - **Gull Ford:** a ferry.\n")
+        (self.camp / "world.md").write_text(world, encoding="utf-8")
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        self.assertEqual((self.camp / "world.md").read_text(encoding="utf-8"),
+                         world.replace("glassblowers.", "glassblowers. (archive: S2)")
+                              .replace("a ferry.", "a ferry. (archive: S1)"))
+
+    def test_the_prompts_name_the_row_files_they_change(self):
+        (self.camp / "world.md").write_text(WORLD, encoding="utf-8")
+        ask = lambda *a: subprocess.run([sys.executable, str(MIGRATE), CAMPAIGN, *a], input="n\n",
+                                        capture_output=True, encoding="utf-8", env=self.env).stdout
+        before = ask()  # a save's move, cancelled
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        for out in (before, ask("--off")):
+            for name in ("npcs.md", "world.md"):
+                self.assertIn(f"{name}.backup-pre-continuity-archive-", out)
+        self.assertIn("stale tags", self.migrate("--help").stdout)
+
+    def test_off_removes_only_its_own_tags_and_huge_ranges_are_refused(self):
+        world = WORLD + "\n## Notes\nThe ledger stays shut. (archive: kept by the reeve)\n"
+        npcs = NPCS.replace("few words. |", "few words. (archive: S1-S600) |")
+        (self.camp / "world.md").write_text(world, encoding="utf-8")
+        (self.camp / "npcs.md").write_text(npcs, encoding="utf-8")
+        r = self.migrate("--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("left the tag on 'Hesk Varlow' as written", r.stderr)
+        self.assertEqual(self.migrate("--off", "--yes").returncode, 0)
+        self.assertEqual(self.npcs(), npcs)
+        self.assertEqual((self.camp / "world.md").read_text(encoding="utf-8"), world)
+
+    def test_the_graph_still_reads_tagged_place_names(self):
+        (self.camp / "world.md").write_text(WORLD, encoding="utf-8")
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        sys.path.insert(0, str(SCRIPTS))
+        try:
+            import graph_extract_deterministic as gx
+        finally:
+            sys.path.remove(str(SCRIPTS))
+        entities = gx.build_entity_set(self.camp)
+        self.assertIn("Gull Ford", entities)
+        self.assertIn("Hesk Varlow", entities)
+        self.assertFalse([e for e in entities if "archive" in e], entities)
 
     def test_tagging_is_idempotent_and_keeps_crlf(self):
         (self.camp / "npcs.md").write_bytes(NPCS.replace("\n", "\r\n").encode("utf-8"))

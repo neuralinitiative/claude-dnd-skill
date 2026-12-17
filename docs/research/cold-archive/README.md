@@ -1,6 +1,6 @@
 # Cold-Archive Research
 
-The replay tests behind the opt-in cold archive (`cold_archive: on`, `/dm:dnd cold-archive on|off`). With the flag on, the Continuity Archive moves out of `state.md` into `continuity-archive.md`, read on demand. `state.md` keeps one `### Session N — date — label` heading per archived session as an index. Each NPC row in `npcs.md` and each place in `world.md` that an archived entry names, or links, ends in `(archive: S4, S9)`.
+The replay tests behind the opt-in cold archive (`cold_archive: on`, `/dm:dnd cold-archive on|off`). With the flag on, the Continuity Archive moves out of `state.md` into `continuity-archive.md`, read on demand. `state.md` keeps one `### Session N — date — label` heading per archived session as an index. Each NPC row in `npcs.md` and each place in `world.md` that an archived entry names, or links, is tagged `(archive: S4, S9)`: at the end of a row, or on the line under a place heading.
 
 ## The question
 
@@ -28,6 +28,7 @@ The archive is the DM's long memory: inline, it is why an NPC from session 4 can
 
 - n = 3 per cell (6 per target per arm), one model (claude-sonnet-5-5), single-turn probes. The "late" context is one ~75k-token user message, not real assistant turns.
 - A small synthetic fixture: 10 archived sessions, about 7 KB, against 129 KB of `state.md` in one long real campaign.
+- Since round 2, a place heading's tag sits on the line below the heading instead of at its end, so the heading stays the place's name for the graph and for heading links. The rebuilt fixture differs from the tested one only there and in the rule's wording ("tagged"); it was not rerun.
 - D's links were written into the fixture, not by a DM at save. Whether a DM writes `[[Name|alias]]` reliably is untested.
 - Scoring is by keyword lists fixed before the runs; every miss scored 0, and every hit was spot-checked.
 

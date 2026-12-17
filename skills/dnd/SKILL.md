@@ -230,7 +230,7 @@ Once a campaign is loaded, stay in DM mode. Interpret all player messages as in-
   - **If the claim isn't in Live State Flags:** read `state.md → ## Current Situation` and `## Recent Events` (targeted offset, not the full file).
   - **For a specific NPC's attitude or goals:** read only that NPC's entry in `npcs-full.md`, not the whole file.
   - **For a specific past event:** read `state.md → ## Continuity Archive` first (with `cold_archive: on` it holds only headings: read that session's entry in `continuity-archive.md`); escalate to `session-log.md` only if the archive bullet is insufficient.
-  - **With `cold_archive: on`:** before a recap, and when an NPC or place whose row ends in `(archive: S4, S9)` enters the scene, first read those sessions in `continuity-archive.md`.
+  - **With `cold_archive: on`:** before a recap, and when an NPC or place tagged `(archive: S4, S9)` enters the scene, first read those sessions in `continuity-archive.md`.
   - **For PC sheet facts:** read `characters/<PC>.md`.
   - **For predefined-story detail (imported campaigns):** re-read the current chapter's `source/<id>.md`, never a compacted recollection of it — a flattened summary of published boxed text or a stat block is exactly the kind of detail compaction corrupts. For a broader-arc question, read `arc.md`; for a location/quest, `world-nodes.md`.
 

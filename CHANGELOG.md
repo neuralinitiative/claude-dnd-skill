@@ -46,7 +46,7 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   trade some recall for a lighter load can turn on `cold_archive: on` (in `## Session Flags`, like `autosave`):
   the summaries move word for word to `continuity-archive.md`, read only when a past event comes up, and
   `state.md` keeps one `### Session N — date — label` heading per archived session as an index; each NPC row in
-  `npcs.md` and place in `world.md` that an entry names, or links (`[[Name|alias]]`), ends in `(archive: S4, S9)`.
+  `npcs.md` and place in `world.md` that an entry names, or links (`[[Name|alias]]`), is tagged `(archive: S4, S9)`.
   Turning it on
   backs up `state.md` first and merges into an existing file instead of overwriting it; `/dm:dnd save` keeps the
   index current; turning it off moves the summaries back and keeps the file as a backup. New script
