@@ -35,7 +35,7 @@ It also manages a deep web of campaign data without overloading the LLM — cohe
 - **Imported modules** — a published book is kept as a lazily-loaded corpus, not inlined: the act/chapter tree, quest/location bank, and per-chapter source text load on demand, so a long module runs chapter by chapter without sitting whole in context
 - **Session history** — archived as continuity summaries, not raw transcripts; full campaign history available for reference without front-loading token weight
 - **Compaction resilience** — a compact Live State Flags block in `state.md` anchors faction stances, player cover, and NPC dispositions; re-read at any claim to keep world continuity grounded in source files rather than Claude's increasingly lossy impression of them
-- **Autosave** — continuity (state flags, relationship graph, session tail) is checkpointed behind the scenes at scene boundaries and on a turn cadence, so a context compaction never loses your place; toggle with `/dm:dnd autosave on|off`, with an optional Stop hook for a deterministic per-turn backstop
+- **Autosave** — continuity (state flags, relationship graph, session tail, companion logs) is checkpointed behind the scenes at scene boundaries and on a turn cadence, so a context compaction never loses your place; toggle with `/dm:dnd autosave on|off`, with an optional Stop hook for a deterministic per-turn backstop
 
 A campaign can run dozens of sessions deep — with coherent recall of past events, NPC attitudes, and long-tail consequences — without the context bloat that forces other implementations to summarize, forget, or reset.
 
@@ -346,7 +346,28 @@ An NPC who travels with the party is played by a dedicated **`companion` subagen
 subagent only ever sees the companion's own sheet and what the companion perceives in each scene — never the
 DM's secrets — so it can misjudge, object, pursue its own goals and surprise the table. The DM still rolls and
 decides every outcome. Each companion keeps an opinion of every PC and a journal of what mattered to it, both
-persisted in `campaigns/<name>/companions/<Name>.md` across sessions.
+persisted in `campaigns/<name>/companions/<Name>.md` across sessions, plus a per-turn log in its own words
+(`companions/<Name>-log.md`), written at each autosave checkpoint and save, so a session that breaks off loses at
+most its last few turns.
+
+---
+
+### Knowledge registry — who knows what
+
+```
+/dm:dnd secret init                       # start a registry: asks about PC secrets and private plans
+/dm:dnd secret reveal osk-past to Mira    # Mira now knows (this session, "told")
+/dm:dnd secret brief Mira,Osk             # what is hidden from the people in this scene, and their cover
+```
+
+The DM knows every secret, but the world doesn't. `campaigns/<name>/secrets.md` records who in the fiction
+knows each sensitive fact (and how they learned it), who only suspects it, and the **cover** everyone else
+perceives (a disguise, a shapechange, an alias). At load and whenever a scene's cast changes, the DM runs a
+scene brief (`secret_registry.py brief --present …`): it lists every secret someone present doesn't know,
+with the cover they see. Before an NPC uses private information, the DM checks how that character would
+know it. A changeling in human form is treated as a human, and a deal made
+by letter in another city stays unknown to whoever wasn't told. The registry is updated when a secret spreads
+and reviewed at `/dm:dnd end`.
 
 ---
 
