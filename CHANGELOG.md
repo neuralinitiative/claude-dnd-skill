@@ -24,6 +24,14 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   kept as `secrets: off` in `## Session Flags`. New commands: `secret init | add | reveal | brief | list`.
   The procedures live in `SKILL-secrets.md`, loaded only when a campaign uses the registry.
 
+### Fixed
+- **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute
+  bucket as a device's own writes (`/player-input/stage`, `/player-input/ready`, the preference routes), so a phone
+  that played twenty narration clips in a minute, or caught up on a scene with Auto Narrate, had its next move
+  refused with 429. Audio now has its own bucket of 60 clips a minute per address, and 300 for the display machine
+  itself: behind a tunnel or reverse proxy every remote phone arrives from there, and each clip is a paid Gemini call.
+  The troubleshooting table now says that "TTS 429" is this limit, and that Gemini's own refusals show as "TTS 502".
+
 ## [2.9.0] — 2026-12-17 — Narration that stays on screen, settings that stick, and a date line that finally posts
 
 Thirteen fixes and small features from [@quave](https://github.com/quave) (Vlad Raevsky), most of them for the
