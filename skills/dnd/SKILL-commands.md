@@ -129,6 +129,7 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
    - **source/<chapter-id>.md (imported campaigns only):** the full module text, one file per chapter. Never loaded at session start. Before running a scene in a chapter, read that chapter's `source/<id>.md` (the `source_ref` in the arc) — and only that chapter. This is the predefined-story equivalent of reading a single NPC's full entry on demand.
    - **npcs.md:** Index row only at load. **Before writing substantive dialogue or decisions for any named NPC, read their full entry in `npcs-full.md`.** Do not wait for an explicit `/dm:dnd npc [name]` call — do it proactively when a scene centers on that character. Index rows carry surface traits only; personality axes, relationships, and hidden goals are in the full entry.
    - **companions/*.md** (if the folder exists and any sheet is `**Status:** active`): read `${CLAUDE_SKILL_DIR}/SKILL-companions.md` and follow its *At load* step.
+   - **secrets.md** (knowledge registry): if it exists, read `${CLAUDE_SKILL_DIR}/SKILL-secrets.md`, then run its *scene brief* for the cast of the scene the session opens on (next to `graph scene-context`). If it doesn't exist, the campaign has past sessions and `## Session Flags` has no `secrets: off`, offer `/dm:dnd secret init`. If the player declines, write `secrets: off` to `state.md → ## Session Flags` right away, so the campaign is asked only once.
    - **Do NOT read session-log.md at load** — recent events are already in `state.md → ## Recent Events`. Only read session-log.md if the player explicitly requests a recap, or if DM Calibration from the last 1-2 sessions is needed and not already internalized.
 6. Push full party stats to display sidebar. **CRITICAL:** use `--json` with a complete player object — **never** the `--player` shorthand here. `--player` only updates existing fields; it cannot populate the card or sheet tabs. The display shows "Full sheet not loaded" when `sheet` is absent.
 
@@ -347,6 +348,7 @@ After writing files, identify anything the source left ambiguous:
 - If party size not specified → ask
 - If calendar/in-world date absent → offer to generate or leave blank
 - If tone not clear from source → offer Tone/Genre Wizard
+- Ask whether any PC has a secret identity or nature, a hidden past, or a patron; if so, create `secrets.md` (see `SKILL-secrets.md` → *Import*)
 
 ### Step 7 — Confirm and offer next step
 Print summary of files written. Offer:
@@ -360,6 +362,8 @@ Campaign "<name>" created from <source title>.
 
 ## `/dm:dnd save`
 Write session events to session-log.md, update state.md (location, active quests, party HP/resources, recent events), update any characters/*.md that changed. Mirror each updated character to global roster (`~/.claude/dnd/characters/<name>.md`).
+
+**Companion logs:** write every companion `LOG:` line you are holding to its log, `companions/<Slug>-log.md`, as `SKILL-companions.md` → *Using the reply* describes. No line stays held after a save.
 
 **Inspiration tracking:** On every save, record each PC's Inspiration state in `state.md → ## Current Situation → Party status`. Use explicit text: `Inspiration ✓` if held, omit or `No Inspiration` if not. Inspiration persists across sessions and is NOT cleared by long rests. Example: `Mara: HP 24/24. Inspiration ✓. Theo: HP 24/24.`
 
@@ -451,6 +455,7 @@ If `graph.json` doesn't exist yet for this campaign, skip the sweep entirely (no
         - **Pressure not yet delivered** → leave beat alone; expected to deliver next session.
       iv. Update `steering_notes` for the next outstanding beat with the *consequence shape* expected, not the specific event.
    e2. **Companions** (only if a companion subagent was spawned this session): run the *At end* step of `SKILL-companions.md`.
+   e3. **Knowledge registry** (if `secrets.md` exists, or this session created a secret worth registering): run the *At end of session* step of `SKILL-secrets.md`.
    f. **Tail verification (added 2026-05-01):** before killing the display, verify the campaign-side `session_tail.json` is healthy:
       ```bash
       bash ${CLAUDE_SKILL_DIR}/display/verify_tail.sh <campaign-name>
@@ -563,6 +568,7 @@ Default to `Step by step` if the question is dismissed. Either path lands in the
 2. Ask: *"In a sentence, what should the DM know about [Name]?"*
    - If answered: derive ONE pillar — **Bond**, **Flaw**, **Ideal**, or **Goal** (whichever fits best). Store both the raw sentence and derived pillar in `## Character Pillar`.
    - If skipped: leave `## Character Pillar` blank. Do not invent one. Do not re-prompt.
+   - If the answer (or the build) involves a secret identity or nature, a hidden past or a patron, ask what the world sees instead and add a `pc` entry to `secrets.md` (see `SKILL-secrets.md` → *Import*).
 3. Ask: roll or point buy
    - Roll → `ability-scores.py roll`, present 3 arrays, player assigns
    - Point buy → `ability-scores.py pointbuy --check <scores>` to validate
@@ -640,6 +646,9 @@ Find NPC in npcs.md, shift attitude one step (hostile → unfriendly → neutral
 
 ## `/dm:dnd companion <add|leave|mode|status|ask|on|off> [name] [...]`
 Opt-in NPC companions played by their own subagent. Full procedure: read `${CLAUDE_SKILL_DIR}/SKILL-companions.md`.
+
+## `/dm:dnd secret <init|add|reveal|brief|list> [...]`
+Knowledge registry: who in the fiction knows each secret (`secrets.md`). Full procedure: read `${CLAUDE_SKILL_DIR}/SKILL-secrets.md`.
 
 ## `/dm:dnd npc rename "Old Name" <"New Name" | random> [flags]`
 Rename a character across an entire campaign — `npcs.md`, `npcs-full.md`, `state.md` (every section), `session-log.md`, `graph.json` (node + edges preserved), and `characters/<slug>.md` if `--type pc`. Backs up the campaign first.

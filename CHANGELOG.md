@@ -11,6 +11,52 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 ## [Unreleased]
 
 ### Added
+- **Knowledge registry: NPCs only know what they have actually learned.** A new per-campaign `secrets.md`
+  (from `templates/secrets.md`) records who in the fiction knows each sensitive fact (and how and when they
+  learned it), who only suspects it, who must not learn it, and the **cover** everyone else perceives
+  (a disguise, a shapechange, an alias). A new script, `secret_registry.py brief --present <cast>`, prints
+  every secret that someone in the scene doesn't know, along with the cover they see. The DM runs it at load
+  and whenever a scene's cast changes, so the cover is in front of the DM when an NPC speaks. A new gate rule
+  in SKILL.md says that facts in the campaign files are DM knowledge, not world knowledge, and that a
+  disguised PC is perceived as they appear. The registry is updated live when a secret spreads and swept
+  at `/dm:dnd end` with an apply/pick/skip list. Companion briefings are filtered through it. PC secrets are
+  asked about at character creation and import. An existing campaign is offered the registry once; a decline is
+  kept as `secrets: off` in `## Session Flags`. New commands: `secret init | add | reveal | brief | list`.
+  The procedures live in `SKILL-secrets.md`, loaded only when a campaign uses the registry.
+- **Companions keep their own log.** A companion's memory of the session lived only in its subagent's
+  conversation until the end of the session, so a session that broke off lost everything it had said and lived
+  since. The companion agent now ends every reply with a `LOG:` line in its own voice. The DM holds each line, with
+  the real outcome of any attempt, and writes the held lines to `companions/<Slug>-log.md` at the checkpoints the
+  skill already has: the continuity micro-save (scene boundaries, every several turns, and the autosave Stop hook's
+  prompt every `DND_AUTOSAVE_EVERY` turns), `/dm:dnd save` and `/dm:dnd end`. A turn pays no extra file write, and
+  a session that breaks off loses at most the turns since the last checkpoint. At the next spawn the DM pastes back
+  everything after the last `— sheet updated` line, plus any line still held, and the end-of-session journal takes
+  it in and moves that line. The DM adds nothing to a line (never the companion's private thoughts, never DM
+  knowledge), and out-of-character `companion ask` replies are not logged.
+
+### Fixed
+- **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute
+  bucket as a device's own writes (`/player-input/stage`, `/player-input/ready`, the preference routes), so a phone
+  that played twenty narration clips in a minute, or caught up on a scene with Auto Narrate, had its next move
+  refused with 429. Audio now has its own bucket of 60 clips a minute per address, and 300 for the display machine
+  itself: behind a tunnel or reverse proxy every remote phone arrives from there, and each clip is a paid Gemini call.
+  The troubleshooting table now says that "TTS 429" is this limit, and that Gemini's own refusals show as "TTS 502".
+- **Two DM sessions on one display no longer take turns stealing player moves.** Each
+  `autorun_wait.py` writes a fresh id to `.autorun-session`, and an older wait gives up when a newer
+  one replaces it. It used to give up silently, exactly like a timeout, so its DM restarted it at once
+  and knocked the other session out in turn. A replaced wait now prints
+  `[autorun] superseded by another DM loop` to stderr and exits 3, and `SKILL.md` tells the DM to stop
+  the wait and tell the player instead of restarting it. A replaced wait also leaves the queued action
+  and the waiting indicator to the newer wait instead of taking the action or hiding the countdown.
+
+## [2.9.0] — 2026-12-17 — Narration that stays on screen, settings that stick, and a date line that finally posts
+
+Thirteen fixes and small features from [@quave](https://github.com/quave) (Vlad Raevsky), most of them for the
+display companion, released together so an existing install updates once. Each one carries its own test. Nothing
+here changes how a campaign plays. The two differences a table will notice: 📅 date lines now appear in the feed
+after `calendar.py` moves time, and a dice request made with `--wait` gives up after 100 seconds instead of 120.
+
+### Added
 - **The display remembers its Type Speed.** The Settings column's Type Speed step (Normal / Fast / Instant) lived
   only in the open page, so every reload or Chromecast restart went back to Normal mid-session. Each browser now
   keeps its choice in `localStorage["dnd-type-speed"]`, like the theme and text size, and restores it when the
