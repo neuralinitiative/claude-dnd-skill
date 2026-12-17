@@ -190,6 +190,7 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --replace-players --json '{
 # sheet sub-keys: attacks, spells ({slots, save_dc, attack_bonus, cantrips, prepared} or null),
 # features ([{name, text}]), inventory ([strings])
 # sheet is optional — omit if you only need the stats sidebar without the full sheet modal
+# speed: a number means feet (30 → "30 ft"); a string with its own unit is shown as written ("9 m", "30 ft, fly 60 ft")
 
 # Partial updates (use whenever values change mid-session):
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --player Flerb --hp 7 12

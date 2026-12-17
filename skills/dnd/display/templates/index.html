@@ -5739,11 +5739,14 @@ function openSheet(name) {
   // Combat stats strip
   const hp = p.hp || {};
   const hd = p.hit_dice || {};
+  // A bare number is feet (30 → "30 ft"); a speed with its own unit
+  // ("9 m", "30 ft, fly 60 ft") is shown as written.
+  const speed = p.speed == null ? '' : String(p.speed).trim();
   const stripData = [
     ['HP',       hp.current != null ? `${hp.current}/${hp.max}` : '—'],
     ['AC',       p.ac       ?? '—'],
     ['Init',     p.initiative ?? '—'],
-    ['Speed',    p.speed    != null ? p.speed + ' ft' : '—'],
+    ['Speed',    speed === '' ? '—' : /^\d+(\.\d+)?$/.test(speed) ? speed + ' ft' : speed],
     ['Hit Dice', hd.die     ? `${hd.remaining ?? '?'}/${hd.max ?? '?'} ${hd.die}` : '—'],
   ];
   if (hp.temp) stripData.splice(1, 0, ['Temp HP', '+' + hp.temp]);

@@ -60,6 +60,7 @@ import functools as _functools
 import script_ranges
 
 from paths import find_campaign as _find_campaign
+from name_registry import slug as _registry_slug
 from utf8io import read_text as _read_text
 
 # Audio module — degrades silently if numpy not installed
@@ -2388,12 +2389,14 @@ def get_character_sheet(character):
     """Return the markdown content of a PC sheet for the active campaign.
 
     Used by the phone's Character tab. Resolves the active campaign from
-    CAMP_FILE, then reads:
-        <DND_CAMPAIGN_ROOT>/campaigns/<campaign>/characters/<character>.md
+    CAMP_FILE, then reads the first file that exists of:
+        <DND_CAMPAIGN_ROOT>/campaigns/<campaign>/characters/<name>.md
+    where <name> is the character as given ("Ann Lee"), then its hyphen slug
+    (ann-lee), then the slug npc_rename.py gives a PC file (ann_lee).
 
-    Falls back to the global roster at ~/.claude/dnd/characters/<character>.md
-    if the campaign-side file is missing — useful when the character was just
-    imported but not yet replicated.
+    Falls back to the global roster at ~/.claude/dnd/characters/<name>.md,
+    same names, if no campaign-side file exists — useful when the character
+    was just imported but not yet replicated.
 
     Returns text/markdown so the phone can render in JS without server-side
     dependencies (no `markdown` lib required).
@@ -2416,10 +2419,21 @@ def get_character_sheet(character):
     camp = re.sub(r"[^A-Za-z0-9_-]", "", camp)[:50]
 
     root = os.environ.get("DND_CAMPAIGN_ROOT", os.path.expanduser("~/.claude/dnd"))
+    # The phone asks by display name ("Ann Lee"); sheets are often saved under
+    # a slug: ann-lee.md, or ann_lee.md, the name npc_rename.py --type pc
+    # gives the file. Try the name as given, then each slug. npc_rename slugs
+    # the full name ("Zoë Hart" -> zoë_hart), so this one is taken from the
+    # name as sent; slug() keeps only word characters and "_", so it can hold
+    # no path separator or dot.
+    names = []
+    for n in (safe, re.sub(r"[^a-z0-9]+", "-", safe.lower()).strip("-"),
+              _registry_slug(character[:100])):
+        if n and n not in names:
+            names.append(n)
     candidates = []
     if camp:
-        candidates.append(os.path.join(root, "campaigns", camp, "characters", f"{safe}.md"))
-    candidates.append(os.path.expanduser(f"~/.claude/dnd/characters/{safe}.md"))
+        candidates += [os.path.join(root, "campaigns", camp, "characters", f"{n}.md") for n in names]
+    candidates += [os.path.expanduser(f"~/.claude/dnd/characters/{n}.md") for n in names]
 
     for path in candidates:
         if os.path.isfile(path):
