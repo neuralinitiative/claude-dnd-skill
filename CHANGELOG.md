@@ -45,7 +45,8 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   campaign. That archive is the DM's long memory, so it stays where it is by default. A table that would rather
   trade some recall for a lighter load can turn on `cold_archive: on` (in `## Session Flags`, like `autosave`):
   the summaries move word for word to `continuity-archive.md`, read only when a past event comes up, and
-  `state.md` keeps one `### Session N — date — label` heading per archived session as an index. Turning it on
+  `state.md` keeps one `### Session N — date — label` heading per archived session as an index; each NPC row in
+  `npcs.md` and place in `world.md` that an entry names ends in `(archive: S4, S9)`. Turning it on
   backs up `state.md` first and merges into an existing file instead of overwriting it; `/dm:dnd save` keeps the
   index current; turning it off moves the summaries back and keeps the file as a backup. New script
   `migrate_continuity_archive.py` (`--on`, `--off`, `--check`, `--yes`) and template

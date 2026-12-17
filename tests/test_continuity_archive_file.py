@@ -589,6 +589,19 @@ class RuleTextTests(unittest.TestCase):
             self.assertIn("`cold_archive: on`", span, start)
             self.assertIn("`continuity-archive.md`", span, start)
 
+    def test_tagged_rows_send_the_dm_to_the_archive(self):
+        rule = self.skill[self.skill.index("**With `cold_archive: on`:**"):]
+        rule = rule[: rule.index("\n")]
+        for phrase in ("before a recap", "`(archive: S4, S9)`", "`continuity-archive.md`"):
+            self.assertIn(phrase, rule)
+
+    def test_save_and_readme_describe_the_tags(self):
+        archival = self.save[self.save.index("**Session log archival"):]
+        self.assertIn("`(archive: S<N>)`", archival[: archival.index("```")])
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        section = readme[readme.index("### Cold archive (opt-in)"):]
+        self.assertIn("`(archive: S4, S9)`", section[: section.index("\n---")])
+
     def test_readme_documents_the_flag(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("| `/dm:dnd cold-archive on` |", readme)
@@ -648,6 +661,125 @@ class NothingToMoveTests(_Campaign):
         self.assertIn("\n" + placeholder + "\n",
                       (SKILL / "templates" / "state.md").read_text(encoding="utf-8"))
         self.assert_untouched(HEAD + "## Continuity Archive\n" + placeholder + "\n" + TAIL)
+
+
+TAG_BODY = """### Session 1 — 2026-01-01 — The road in
+- Hesk Varlow ferried the party over the Dun at Gull Ford for two coins.
+
+### Session 2 — 2026-01-08 — Smelt Row
+- HESK VARLOW's cousin sold them a lantern in Smelt Row.
+
+### Session 3 — 2026-01-15 — Carrowmere
+- Reached Carrowmere on a feast day of the river calendar; the gate wardens took names.
+"""
+
+NPCS = """# NPCs — demo
+
+| Name | Role | Faction | Location | Attitude | Notes |
+|------|------|---------|----------|----------|-------|
+| Hesk Varlow | Ferryman | independent | Gull Ford | neutral | Big hands, few words. |
+| Pim Ochre | Miller's boy | independent | Brackwater | friendly | Swims like an otter. |
+"""
+
+
+WORLD = """# World: demo
+
+## World Foundations
+### Calendar
+- **Year length:** 360 days.
+
+## The Settlement — Carrowmere
+A walled river city.
+- **Scale:** city
+- **Notable Districts & Locations:**
+  - Smelt Row: glassblowers' street.
+  - Vane Bridge: a dueling ground.
+- **Law & Order:** 3
+
+## Places
+### Gull Ford
+A rope-ferry crossing.
+- **Obvious:** a ferry-house.
+
+## Factions
+### Gull Ford Wardens — *civic authority*
+- **Goals:** tolls.
+"""
+
+
+class ArchiveTagTests(_Campaign):
+    """With the flag on, the always-loaded NPC rows and places name the
+    archived sessions that mention them: a local trigger to look."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_state(HEAD + "## Continuity Archive\n\n" + TAG_BODY + TAIL)
+        (self.camp / "npcs.md").write_text(NPCS, encoding="utf-8")
+
+    def npcs(self) -> str:
+        return (self.camp / "npcs.md").read_text(encoding="utf-8")
+
+    def test_an_npc_row_names_the_sessions_that_mention_it(self):
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        self.assertEqual(self.npcs(), NPCS.replace(
+            "| Big hands, few words. |", "| Big hands, few words. (archive: S1, S2) |"))
+
+    def test_places_in_world_name_the_sessions_that_mention_them(self):
+        (self.camp / "world.md").write_text(WORLD, encoding="utf-8")
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        world = (self.camp / "world.md").read_text(encoding="utf-8")
+        self.assertEqual(world, WORLD
+                         .replace("— Carrowmere\n", "— Carrowmere (archive: S3)\n")
+                         .replace("street.\n", "street. (archive: S2)\n")
+                         .replace("### Gull Ford\n", "### Gull Ford (archive: S1)\n"))
+
+    def test_tagging_is_idempotent_and_keeps_crlf(self):
+        (self.camp / "npcs.md").write_bytes(NPCS.replace("\n", "\r\n").encode("utf-8"))
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        once = (self.camp / "npcs.md").read_bytes()
+        self.assertIn(b"few words. (archive: S1, S2) |\r\n", once)
+        self.assertEqual(once.count(b"\n"), once.count(b"\r\n"))
+        self.assertEqual(self.migrate("--check").returncode, 0)
+        r = self.migrate("--yes")
+        self.assertIn("Nothing to move", r.stdout)
+        self.assertEqual((self.camp / "npcs.md").read_bytes(), once)
+
+    def test_sessions_added_by_hand_stay_and_runs_shorten(self):
+        # Session 3 calls Hesk "the ferryman"; the DM tagged it by hand.
+        (self.camp / "npcs.md").write_text(
+            NPCS.replace("few words. |", "few words. (archive: S3) |"), encoding="utf-8")
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        self.assertEqual(self.npcs(), NPCS.replace("few words. |", "few words. (archive: S1-S3) |"))
+
+    def test_a_tag_in_another_shape_is_left_as_written(self):
+        odd = NPCS.replace("few words. |", "few words. (archive: see S1) |")
+        (self.camp / "npcs.md").write_text(odd, encoding="utf-8")
+        r = self.migrate("--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.npcs(), odd)
+        self.assertIn("left the tag on 'Hesk Varlow' as written", r.stderr)
+
+    def test_turning_it_on_tags_in_the_same_run(self):
+        self.write_state(HEAD + "## Continuity Archive\n\n" + TAG_BODY
+                         + TAIL.replace("- cold_archive: on\n", ""))
+        self.assertEqual(self.migrate("--on", "--yes").returncode, 0)
+        self.assertIn("few words. (archive: S1, S2) |", self.npcs())
+        self.assertEqual(len(list(self.camp.glob("npcs.md.backup-pre-continuity-archive-2*"))), 1)
+
+    def test_a_row_added_later_gets_the_older_sessions_at_the_next_save(self):
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        with (self.camp / "npcs.md").open("a", encoding="utf-8") as f:
+            f.write("| Gate Wardens | City watch | city | Carrowmere | wary | Took names. |\n")
+        self.assertEqual(self.migrate("--check").returncode, 1)
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        self.assertIn("| Took names. (archive: S3) |", self.npcs())
+
+    def test_turning_it_off_removes_the_tags(self):
+        (self.camp / "world.md").write_text(WORLD, encoding="utf-8")
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        self.assertEqual(self.migrate("--off", "--yes").returncode, 0)
+        self.assertEqual(self.npcs(), NPCS)
+        self.assertEqual((self.camp / "world.md").read_text(encoding="utf-8"), WORLD)
 
 
 if __name__ == "__main__":

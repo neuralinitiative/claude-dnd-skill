@@ -384,7 +384,7 @@ Then update `## Faction Moves` in state.md: for each active faction, answer *"wh
 2. Also write `"$(python3 "${CLAUDE_SKILL_DIR}/scripts/paths.py" campaign-dir "<name>")/session-tail.md"` (human-readable snapshot — companion to the JSON, used as fallback during /dm:dnd load if JSON read fails).
 
 **Session log archival (run on every save after session count > 3):**
-session-log.md keeps only the **2 most recent full session entries**. Older entries move to `session-log-archive.md` (append, never delete). Before archiving each entry, extract a 3–5 bullet continuity summary and write it to `## Continuity Archive` in state.md. With `cold_archive: on`, then run `python3 ${CLAUDE_SKILL_DIR}/scripts/migrate_continuity_archive.py <campaign-name> --yes`: it moves the bullets to `continuity-archive.md` and keeps each heading in state.md as the index. Format:
+session-log.md keeps only the **2 most recent full session entries**. Older entries move to `session-log-archive.md` (append, never delete). Before archiving each entry, extract a 3–5 bullet continuity summary and write it to `## Continuity Archive` in state.md. With `cold_archive: on`, then run `python3 ${CLAUDE_SKILL_DIR}/scripts/migrate_continuity_archive.py <campaign-name> --yes`: it moves the bullets to `continuity-archive.md`, keeps each heading in state.md as the index, and ends each `npcs.md` row and `world.md` place an entry names with `(archive: S<N>)`. Add a session to a tag by hand for a name it can't match ("the ferryman"). Format:
 
 ```markdown
 ### Session N — [date] — [one-line location/event label]
@@ -966,6 +966,6 @@ Trade some recall for a lighter load. Writes `cold_archive: on|off` to `state.md
 
 **On:** run `python3 ${CLAUDE_SKILL_DIR}/scripts/migrate_continuity_archive.py <campaign-name> --on --yes`. It backs up `state.md`, moves the entries word for word and writes the flag. Confirm: *"Cold archive on — past sessions load as an index; I'll open an entry when it comes up."*
 
-**Off:** run `python3 ${CLAUDE_SKILL_DIR}/scripts/migrate_continuity_archive.py <campaign-name> --off --yes`. The entries go back under `## Continuity Archive`; the file is kept as a backup. Confirm: *"Cold archive off — the whole archive loads with state.md again."*
+**Off:** run `python3 ${CLAUDE_SKILL_DIR}/scripts/migrate_continuity_archive.py <campaign-name> --off --yes`. The entries go back under `## Continuity Archive`, the `(archive: …)` tags go, and the file is kept as a backup. Confirm: *"Cold archive off — the whole archive loads with state.md again."*
 
 Toggle with this command, not by editing the flag: the script moves the entries. If it fails, tell the DM what it printed: it refuses before writing anything, and backs up before it writes.

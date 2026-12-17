@@ -24,6 +24,9 @@ default, and nothing moves while it is off.
   * entries are merged, never overwritten: session order, one already there
     word for word is not added twice, and a session that ends up with two
     differing entries is reported rather than either copy being dropped;
+  * each npcs.md table row and world.md place whose name an entry mentions
+    ends in `(archive: S4, S9)`, rewritten on every run; sessions only join
+    a tag, so ones the DM adds by hand stay. --off removes the tags;
   * it is idempotent: a second run is a no-op.
 
 Usage:
@@ -425,9 +428,194 @@ def _file_body(text: str, campaign: str) -> list[str]:
     return pre + [line for block in entries for line in block]
 
 
+# ── Archive tags on NPC rows and places ──────────────────────────────────
+# With the flag on, each `npcs.md` table row and each place in `world.md`
+# whose name an archived entry mentions ends in `(archive: S4, S9)`. Both
+# files are read at every load, so the tag sits where the NPC or place comes
+# back into play: a local reminder to open those entries, rather than a
+# search the DM has to think of. Sessions only ever join a tag, so a session
+# the DM adds by hand (an alias the name match cannot see) stays.
+
+ROW_FILES = ("npcs.md", "world.md")
+_TAG_RE = re.compile(r"[ \t]*\(archive:[ \t]*([^()]*)\)$", re.IGNORECASE)
+_TAG_ITEM_RE = re.compile(r"^S(\d+)(?:[ \t]*[-–][ \t]*S?(\d+))?$", re.IGNORECASE)
+_TABLE_RULE_RE = re.compile(r"^[ \t]*\|?[ \t]*:?-{3,}")
+_LINK_RE = re.compile(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]|\[([^\]]*)\]\([^)]*\)")
+
+
+def _split_row(line: str, table: bool) -> tuple[str, str, str | None]:
+    """(text, rest, tag body): the row's text without a trailing tag, what
+    follows it (padding, a table's closing pipe, the line ending), and the
+    tag's body or None. text + rest is the row with the tag cut out."""
+    body = line.rstrip("\r\n")
+    core = body.rstrip()
+    rest = body[len(core):] + line[len(body):]
+    if table and core.endswith("|") and len(core) > 1:
+        core, rest = core[:-1], "|" + rest
+    text = core.rstrip()
+    rest = core[len(text):] + rest
+    m = _TAG_RE.search(text)
+    if m:
+        return text[:m.start()], rest, m.group(1)
+    return text, rest, None
+
+
+def _tag_sessions(body: str) -> set[int] | None:
+    """Session numbers in a tag body (`S4, S9`, `S1-S3`); None if any item
+    is not one, so a tag the DM wrote some other way is left alone."""
+    nums: set[int] = set()
+    for item in body.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        m = _TAG_ITEM_RE.match(item)
+        if not m:
+            return None
+        lo, hi = int(m.group(1)), int(m.group(2) or m.group(1))
+        if hi < lo:
+            return None
+        nums.update(range(lo, hi + 1))
+    return nums
+
+
+def _format_tag(nums: set[int]) -> str:
+    """` (archive: S1-S3, S5)`: runs of three or more become a range."""
+    runs: list[list[int]] = []
+    for n in sorted(nums):
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    parts = []
+    for lo, hi in runs:
+        parts += [f"S{lo}-S{hi}"] if hi - lo >= 2 else [f"S{n}" for n in range(lo, hi + 1)]
+    return " (archive: " + ", ".join(parts) + ")"
+
+
+def _clean_name(text: str) -> str:
+    text = _LINK_RE.sub(lambda m: m.group(1) if m.group(1) is not None else m.group(2), text)
+    return re.sub(r"\*\*|__|[*`]", "", text).strip()
+
+
+def _npc_rows(lines: list[str]) -> list[tuple[int, str]]:
+    """(line index, name) of each `npcs.md` table row; the name is the first
+    cell, which is also what name_registry.py reads, so the tag goes last."""
+    rows = []
+    for i, line in enumerate(lines):
+        if not line.lstrip().startswith("|") or _TABLE_RULE_RE.match(line):
+            continue
+        if i + 1 < len(lines) and _TABLE_RULE_RE.match(lines[i + 1]):
+            continue  # the header row
+        cells = re.split(r"(?<!\\)\|", _split_row(line, True)[0].strip())
+        name = _clean_name(cells[1]) if len(cells) > 1 else ""
+        if name:
+            rows.append((i, name))
+    return rows
+
+
+_PLACES_SECTION_RE = re.compile(r"^##[ \t].*\b(places|locations)\b", re.IGNORECASE)
+_SETTLEMENT_RE = re.compile(r"^##[ \t]+The Settlement[ \t]+[—–-][ \t]+(.+)$", re.IGNORECASE)
+_LOCATIONS_KEY_RE = re.compile(r"^([ \t]*)[-*][ \t]+\*\*[^*]*\blocations?\b[^*]*\*\*", re.IGNORECASE)
+_PLACE_ITEM_RE = re.compile(r"^[ \t]+[-*][ \t]+([^:*\s][^:]*):")
+
+
+def _place_rows(lines: list[str]) -> list[tuple[int, str]]:
+    """(line index, name) of each place in `world.md`, in the template's
+    shapes: the `## The Settlement — <Name>` heading, a `### <Name>` heading
+    under a `## ` section about places or locations, and a `<Name>: ...`
+    item under a `**...Locations:**` bullet."""
+    rows = []
+    in_places = False
+    item_indent: int | None = None
+    for i, line in enumerate(lines):
+        text = _split_row(line, False)[0]
+        if re.match(r"^#{1,2}[ \t]", text):
+            in_places, item_indent = bool(_PLACES_SECTION_RE.match(text)), None
+            m = _SETTLEMENT_RE.match(text)
+            if m:
+                rows.append((i, _clean_name(m.group(1))))
+            continue
+        if re.match(r"^###[ \t]", text):
+            item_indent = None
+            if in_places:
+                rows.append((i, _clean_name(text[3:])))
+            continue
+        if item_indent is not None and text.strip():
+            if len(text) - len(text.lstrip(" \t")) <= item_indent:
+                item_indent = None
+            else:
+                m = _PLACE_ITEM_RE.match(text)
+                if m:
+                    rows.append((i, _clean_name(m.group(1))))
+                continue
+        m = _LOCATIONS_KEY_RE.match(text)
+        if m:
+            item_indent = len(m.group(1))
+    return [(i, name) for i, name in rows if name]
+
+
+def _session_texts(archive_text: str) -> dict[int, str]:
+    texts: dict[int, str] = {}
+    for block in _blocks(_bare(archive_text))[1]:
+        n = _session_no(block)
+        if n is not None:
+            texts[n] = texts.get(n, "") + "\n" + "\n".join(block)
+    return texts
+
+
+def _mentions(name: str, texts: dict[int, str]) -> set[int]:
+    """Sessions whose entry names `name`: whole words, any case."""
+    names = [name] + ([name[4:]] if name.lower().startswith("the ") else [])
+    pats = [re.compile(r"(?<!\w)" + re.escape(n) + r"(?!\w)", re.IGNORECASE)
+            for n in names if len(n) >= 2]
+    return {s for s, text in texts.items() if any(p.search(text) for p in pats)}
+
+
+def _retagged(name: str, text: str, texts: dict[int, str]) -> tuple[str, list[str]]:
+    """The file's text with every row's tag listing the sessions that name
+    it, plus any already there. Rows nothing names are left as they are."""
+    lines = _keep_ends(text)
+    table = name == "npcs.md"
+    warnings = []
+    for i, row in (_npc_rows(lines) if table else _place_rows(lines)):
+        body, rest, tag = _split_row(lines[i], table)
+        have = _tag_sessions(tag) if tag is not None else set()
+        if have is None:
+            warnings.append(f"{name}: left the tag on '{row}' as written: "
+                            f"'(archive: {tag})' is not a list like S4, S9")
+            continue
+        want = have | _mentions(row, texts)
+        lines[i] = body + (_format_tag(want) if want else "") + rest
+    return "".join(lines), warnings
+
+
+def _untagged(text: str) -> str:
+    """The file's text with every trailing `(archive: ...)` tag cut out."""
+    out = []
+    for line in _keep_ends(text):
+        body, rest, tag = _split_row(line, line.lstrip().startswith("|"))
+        out.append(body + rest if tag is not None else line)
+    return "".join(out)
+
+
+def _tag_plan(rows: dict[Path, str],
+              archive_text: str | None) -> tuple[dict[Path, str], list[str]]:
+    """{file: new text} for the row files whose tags change, and warnings."""
+    if archive_text is None:
+        return {}, []
+    texts = _session_texts(archive_text)
+    changed, warnings = {}, []
+    for path, text in rows.items():
+        new, warns = _retagged(path.name, text, texts)
+        warnings += warns
+        if new != text:
+            changed[path] = new
+    return changed, warnings
+
+
 def _read(campaign: str):
-    """(state.md path, archive path, state.md lines, archive text or None),
-    or an exit code after printing why.
+    """(state.md path, archive path, state.md lines, archive text or None,
+    {row file: text}), or an exit code after printing why.
 
     Both files are read before anything is written: a file that is not valid
     UTF-8 or GBK is refused whole rather than written back with replacement
@@ -441,6 +629,7 @@ def _read(campaign: str):
     try:
         lines = _keep_ends(read_text(state))
         existing = read_text(archive) if archive.exists() else None
+        rows = {camp / n: read_text(camp / n) for n in ROW_FILES if (camp / n).exists()}
     except (OSError, TextDecodeError) as e:
         print(f"[migrate_continuity_archive] {e} — refusing to touch {camp}", file=sys.stderr)
         return 2
@@ -452,7 +641,7 @@ def _read(campaign: str):
               f"to it. Restore it (backups: {ARCHIVE_FILE}.backup-pre-continuity-archive-*) "
               f"and run again; nothing was changed.", file=sys.stderr)
         return 2
-    return state, archive, lines, existing
+    return state, archive, lines, existing, rows
 
 
 def _confirm(summary: str) -> bool:
@@ -482,6 +671,11 @@ def _warn_doubled(doubled: dict[int, int], where: str) -> None:
               file=sys.stderr)
 
 
+def _warn(messages: list[str]) -> None:
+    for message in messages:
+        print(f"  Warning: {message}", file=sys.stderr)
+
+
 def cmd_check(campaign: str) -> int:
     state = find_campaign(campaign) / "state.md"
     if not state.exists():
@@ -495,7 +689,11 @@ def cmd_check(campaign: str) -> int:
     existing = (archive.read_text(encoding="utf-8", errors="replace")
                 if archive.exists() else None)
     new_archive, new_state, _ = _plan(lines, existing, campaign)
-    if new_archive is not None or new_state != "".join(lines):
+    camp = state.parent
+    rows = {camp / n: (camp / n).read_text(encoding="utf-8", errors="replace")
+            for n in ROW_FILES if (camp / n).exists()}
+    tags, _ = _tag_plan(rows, new_archive if new_archive is not None else existing)
+    if new_archive is not None or new_state != "".join(lines) or tags:
         print("needs-migration")
         return 1
     print("migrated")
@@ -508,7 +706,7 @@ def cmd_migrate(campaign: str, assume_yes: bool, turn_on: bool = False) -> int:
     read = _read(campaign)
     if isinstance(read, int):
         return read
-    state, archive, lines, existing = read
+    state, archive, lines, existing, rows = read
     was_on = _cold_archive_on(lines)
     if not (was_on or turn_on):
         print("[migrate_continuity_archive] cold_archive is off: nothing moved. "
@@ -519,8 +717,10 @@ def cmd_migrate(campaign: str, assume_yes: bool, turn_on: bool = False) -> int:
         # The flag goes in the same write as the moved section, so state.md
         # never says on while still holding the archive, or the reverse.
         new_state = _with_flag(new_state, "on")
-    if new_archive is None and new_state == "".join(lines):
+    tags, tag_warnings = _tag_plan(rows, new_archive if new_archive is not None else existing)
+    if new_archive is None and new_state == "".join(lines) and not tags:
         print("[migrate_continuity_archive] Nothing to move.")
+        _warn(tag_warnings)
         return 0
     if not assume_yes and not _confirm(
             f"\nCampaign '{campaign}': "
@@ -535,6 +735,7 @@ def cmd_migrate(campaign: str, assume_yes: bool, turn_on: bool = False) -> int:
     # Turning the flag on keeps dated backups; a save's move keeps one rolling copy.
     stamp = None if was_on else datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     bak = archive_bak = None
+    row_baks: list[Path] = []
     try:
         bak = _backup(state, stamp)
         if new_archive is not None:
@@ -544,11 +745,17 @@ def cmd_migrate(campaign: str, assume_yes: bool, turn_on: bool = False) -> int:
             archive.write_text(new_archive, encoding="utf-8")
         # newline="" writes the endings exactly as they are in `lines`.
         state.write_text(new_state, encoding="utf-8", newline="")
+        for path, text in tags.items():
+            row_baks.append(_backup(path, stamp))
+            path.write_text(text, encoding="utf-8", newline="")
     except OSError as e:
-        return _write_failed(e, bak, archive_bak)
+        return _write_failed(e, bak, archive_bak, *row_baks)
 
     if not was_on:
         print("[migrate_continuity_archive] cold_archive: on")
+    if tags:
+        print(f"[migrate_continuity_archive] Archive tags updated in "
+              f"{', '.join(sorted(p.name for p in tags))}")
     if new_archive is not None:
         print(f"[migrate_continuity_archive] OK — moved to {archive}")
     print(f"  Backup: {bak}\n"
@@ -556,6 +763,7 @@ def cmd_migrate(campaign: str, assume_yes: bool, turn_on: bool = False) -> int:
     if archive_bak is not None:
         print(f"  Archive backup: {archive_bak}")
     _warn_doubled(doubled, ARCHIVE_FILE)
+    _warn(tag_warnings)
     return 0
 
 
@@ -570,7 +778,7 @@ def cmd_off(campaign: str, assume_yes: bool) -> int:
     read = _read(campaign)
     if isinstance(read, int):
         return read
-    state, archive, lines, existing = read
+    state, archive, lines, existing, rows = read
     if not _cold_archive_on(lines) and existing is None:
         print("[migrate_continuity_archive] cold_archive is already off: nothing to do.")
         return 0
@@ -588,20 +796,27 @@ def cmd_off(campaign: str, assume_yes: bool) -> int:
     merged, doubled = _merge("\n".join(leftover), from_file)
     body = merged.rstrip("\n").split("\n") if merged.strip() else []
     new_state = _with_flag(_state_with_section(lines, spans, body), "off")
+    # The tags point into the file; with the archive back in state.md they go.
+    untagged = {path: _untagged(text) for path, text in rows.items()}
+    untagged = {path: text for path, text in untagged.items() if text != rows[path]}
 
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     bak = archive_bak = None
+    row_baks: list[Path] = []
     try:
         bak = _backup(state, stamp)
         # newline="" writes the endings exactly as they are in `lines`.
         state.write_text(new_state, encoding="utf-8", newline="")
+        for path, text in untagged.items():
+            row_baks.append(_backup(path, stamp))
+            path.write_text(text, encoding="utf-8", newline="")
         # The file goes last: if the run stops before this, a re-run finds
         # its entries already in state.md and does not add them twice.
         if existing is not None:
             archive_bak = _backup_path(archive, stamp)
             archive.replace(archive_bak)
     except OSError as e:
-        return _write_failed(e, bak, archive_bak)
+        return _write_failed(e, bak, archive_bak, *row_baks)
 
     print(f"[migrate_continuity_archive] cold_archive: off — the archive is back in {state}\n"
           f"  Backup: {bak}")
