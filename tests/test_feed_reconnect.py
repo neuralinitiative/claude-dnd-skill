@@ -20,8 +20,10 @@ back/forward cache, and when the network comes back.
 """
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -31,6 +33,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DISPLAY = ROOT / "skills" / "dnd" / "display"
@@ -137,8 +140,9 @@ class Element {
     if (deep) this.childNodes.forEach(n => c.appendChild(n.nodeType === 3 ? new TextNode(n.data) : n.cloneNode(true)));
     return c;
   }
-  addEventListener() {}
+  addEventListener(t, f) { (this._on = this._on || {}); (this._on[t] = this._on[t] || []).push(f); }
   removeEventListener() {}
+  click() { ((this._on || {}).click || []).forEach(f => f({ type: 'click', stopPropagation() {}, preventDefault() {} })); }
   querySelector(s) { return __select(this, s)[0] || null; }
   querySelectorAll(s) { return __select(this, s); }
 }
@@ -185,16 +189,23 @@ globalThis.AudioContext = class {
   resume() { return Promise.resolve(); }
   createBuffer(ch, n) { return { getChannelData: () => new Float32Array(n) }; }
   createBufferSource() {
-    const s = { playing: false, connect() {}, start() { s.playing = true; }, stop() { s.playing = false; } };
+    // stop() fires onended too, a moment later, as Web Audio does.
+    const s = { playing: false, connect() {}, start() { s.playing = true; },
+                stop() { s.playing = false; Promise.resolve().then(() => s.onended && s.onended()); } };
     __sources.push(s);
     return s;
   }
 };
-const ttsRequests = [];
-globalThis.fetch = async (url) => {
-  if (url === '/tts') ttsRequests.push(url);
+const ttsRequests = [], ttsTexts = [];
+globalThis.fetch = async (url, opts) => {
+  if (url === '/tts') { ttsRequests.push(url); ttsTexts.push(JSON.parse(opts.body).text); }
   return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(4800) };
 };
+// The clip that is playing reaches its end.
+function endClip() {
+  const s = __sources.filter(x => x.playing).pop();
+  if (s) { s.playing = false; if (s.onended) s.onended(); }
+}
 function _authHeaders() { return {}; }   // lives in another section of the page
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r)); };
 
@@ -257,11 +268,13 @@ def _run(body: str, before: str = ""):
 
 #: What the server's replay holds: two narration lines, an NPC and a player.
 _HISTORY = json.dumps([
-    {"text": "The rain has not stopped since noon."},
-    {"text": "A lantern swings above the inn door."},
-    {"text": "Who goes there?", "npc": "Innkeeper"},
-    {"text": "I knock twice.", "player": "Mira"},
+    {"text": "The rain has not stopped since noon.", "id": 1},
+    {"text": "A lantern swings above the inn door.", "id": 2},
+    {"text": "Who goes there?", "npc": "Innkeeper", "id": 3},
+    {"text": "I knock twice.", "player": "Mira", "id": 4},
 ])
+
+_AUTO_NARRATE = "localStorage.setItem('dnd_tts_auto', '1');"
 
 
 def _load_app():
@@ -271,6 +284,91 @@ def _load_app():
     sys.modules["_feed_reconnect_app_under_test"] = mod
     spec.loader.exec_module(mod)
     return mod
+
+
+
+class _Display:
+    """The app on a real local server, with its runtime folder and campaign
+    root in a temp folder: a /chunk writes the log there. `log` seeds the log
+    file the app loads at start, as after a restart."""
+
+    def __init__(self, log=None):
+        self.log = log
+        self._conns = []
+
+    def __enter__(self):
+        from werkzeug.serving import make_server
+        self._tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self._tmp.name)
+        (root / ".runtime").mkdir()
+        if self.log is not None:
+            (root / ".runtime" / "text_log.json").write_text(json.dumps(self.log), encoding="utf-8")
+        self._env = mock.patch.dict(os.environ, {
+            "DND_CAMPAIGN_ROOT": str(root), "DND_RUNTIME_DIR": str(root / ".runtime")})
+        self._env.start()
+        # runtime_paths fixes the folder when first imported, so import it
+        # afresh under the temp env, then put the suite's copies back.
+        names = ("runtime_paths", "paths")
+        saved = {n: sys.modules.pop(n) for n in names if n in sys.modules}
+        try:
+            mod = _load_app()
+        finally:
+            for n in names:
+                sys.modules.pop(n, None)
+            sys.modules.update(saved)
+        if not pathlib.Path(mod.LOG_FILE).is_relative_to(root):
+            self._env.stop()
+            raise AssertionError(f"the app would write its log outside the test folder: {mod.LOG_FILE}")
+        self._srv = make_server("127.0.0.1", 0, mod.app, threaded=True)
+        threading.Thread(target=self._srv.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *exc):
+        for c in self._conns:
+            c.close()
+        self._srv.shutdown()
+        self._env.stop()
+        self._tmp.cleanup()
+
+    def _conn(self):
+        c = http.client.HTTPConnection("127.0.0.1", self._srv.server_port, timeout=10)
+        self._conns.append(c)
+        return c
+
+    def post(self, path, body):
+        c = self._conn()
+        c.request("POST", path, json.dumps(body), {"Content-Type": "application/json"})
+        r = c.getresponse()
+        r.read()
+        assert r.status < 300, (path, r.status)
+
+    def chunk(self, **body):
+        """What send.py posts for one line."""
+        self.post("/chunk", body)
+
+    def stream(self):
+        """Open /stream as a page does; returns a function that gives its next
+        message."""
+        c = self._conn()
+        c.request("GET", "/stream")
+        r = c.getresponse()
+
+        def next_message():
+            while True:
+                line = r.readline()
+                if not line:
+                    raise AssertionError("the stream ended")
+                if line.startswith(b"data: "):
+                    return json.loads(line[6:])
+                if line.startswith(b": keepalive"):   # 5 s with nothing to send
+                    raise AssertionError("no message came")
+        return next_message
+
+    def replay(self):
+        """The replay a page that connects now receives."""
+        nxt = self.stream()
+        assert "scene" in nxt()          # the server sends the scene first
+        return nxt().get("replay_batch", [])
 
 
 class StreamHeaderTests(unittest.TestCase):
@@ -298,6 +396,87 @@ class StreamHeaderTests(unittest.TestCase):
         te = [ln for ln in lines[1:] if ln.lower().startswith("transfer-encoding:")]
         self.assertEqual(len(te), 1, f"Transfer-Encoding headers: {te}")
 
+
+
+class ReplayIdTests(unittest.TestCase):
+    """A page that had part of the story can tell, from the replay, which
+    lines it missed: every logged line carries an id that only grows."""
+
+    def test_every_replayed_line_carries_an_id_that_grows(self):
+        with _Display() as d:
+            d.chunk(text="The rain has not stopped since noon.")
+            d.chunk(text="Who goes there?", npc="Innkeeper")
+            d.chunk(text="I knock twice.", player="Mira")
+            ids = [e.get("id") for e in d.replay()]
+        self.assertEqual(len(ids), 3)
+        self.assertTrue(all(isinstance(i, int) for i in ids), ids)
+        self.assertEqual(ids, sorted(set(ids)), "ids do not grow")
+
+    def test_awards_and_phone_rolls_carry_ids_too(self):
+        with _Display() as d:
+            d.chunk(text="Mira", inspiration_award="Mira")
+            d.chunk(text="50 XP each", xp_award={"summary": "50 XP each"})
+            d.chunk(text="Mira", milestone_award="Mira", label="Milestone")
+            d.post("/player-input/dice", {"character": "Mira", "spec": "1d20"})
+            ids = [e.get("id") for e in d.replay()]
+        self.assertEqual(len(ids), 4)
+        self.assertTrue(all(isinstance(i, int) for i in ids), ids)
+        self.assertEqual(ids, sorted(set(ids)))
+
+    def test_a_live_line_carries_the_id_the_replay_gives_it(self):
+        """The page learns the newest id it showed from the live lines."""
+        with _Display() as d:
+            d.chunk(text="The rain has not stopped since noon.")
+            live = d.stream()
+            while "replay_batch" not in live():
+                pass
+            d.chunk(text="The innkeeper unbars the door.")
+            msg = live()
+            while "text" not in msg:
+                msg = live()
+            replayed = d.replay()[-1]
+        self.assertEqual(msg["text"], "The innkeeper unbars the door.")
+        self.assertEqual(msg.get("id"), replayed["id"])
+
+    def test_ids_keep_growing_after_a_restart_with_the_clock_set_back(self):
+        """A page left open across a server restart still holds the old ids;
+        a new line must never get a smaller one, or the page takes it for a
+        line it already had."""
+        ahead = 4102444800000   # 2100-01-01 in epoch ms: logged before the clock went back
+        with _Display(log=[{"text": "The rain has not stopped since noon.", "id": ahead}]) as d:
+            d.chunk(text="The innkeeper unbars the door.")
+            ids = [e.get("id") for e in d.replay()]
+        self.assertEqual(ids[0], ahead)
+        self.assertGreater(ids[1], ahead)
+
+    def test_live_lines_go_out_in_id_order(self):
+        """The page keeps the newest id it received as a watermark, so a line
+        sent after a newer one would count as one it already had."""
+        n = 24
+        with _Display() as d:
+            live = d.stream()
+            while "replay_batch" not in live():
+                pass
+            posts = [threading.Thread(target=d.chunk, kwargs={"text": f"Line {i}."}) for i in range(n)]
+            for t in posts:
+                t.start()
+            for t in posts:
+                t.join()
+            ids = []
+            while len(ids) < n:
+                msg = live()
+                if "text" in msg:
+                    ids.append(msg["id"])
+        self.assertEqual(ids, sorted(ids))
+
+    def test_a_page_connecting_to_an_empty_log_still_gets_a_replay(self):
+        """An empty replay tells the page it has the whole log, so lines it
+        misses after that count as missed; and it clears a feed left over
+        from before a /clear the page slept through."""
+        with _Display() as d:
+            nxt = d.stream()
+            self.assertIn("scene", nxt())
+            self.assertEqual(nxt().get("replay_batch"), [])
 
 
 class ReconnectTests(unittest.TestCase):
@@ -403,6 +582,337 @@ class ReconnectTests(unittest.TestCase):
         self.assertEqual(r["afterReplay"], 0, "the replay asked /tts for audio")
         self.assertEqual(r["afterLive"], 1, "live narration was not narrated")
 
+
+class CatchUpTests(unittest.TestCase):
+    """With Auto Narrate on, a phone that slept through part of a scene gets
+    that narration only from the replay. It reads the replayed narration
+    newer than the newest line it had, and nothing older."""
+
+    def test_after_a_reconnect_auto_narrate_reads_what_came_while_the_stream_was_down(self):
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });                    // a fresh page reads none of it
+        send({ text: 'The door creaks open.\\n', id: 5 });  // live
+        advance(10000); await settle(); endClip();
+        stream().onerror(); advance(5000);                  // the phone slept; the page reconnects
+        send({ replay_batch: history.concat([
+          { text: 'The door creaks open.', id: 5 },
+          { text: 'The innkeeper steps into the rain.', id: 6 },
+        ]) });
+        advance(1000); await settle();
+        console.log(JSON.stringify({ read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(len(r["read"]), 2, r["read"])
+        self.assertIn("The door creaks open.", r["read"][0])
+        self.assertEqual(r["read"][1], "The innkeeper steps into the rain.")
+
+    def test_a_page_opened_on_an_empty_log_reads_what_it_missed(self):
+        r = _run("""
+        send({ replay_batch: [] });          // a new campaign: nothing logged yet
+        const shown = __feed.children.length;
+        stream().onerror(); advance(5000);
+        send({ replay_batch: [{ text: 'The innkeeper steps into the rain.', id: 1 }] });
+        advance(1000); await settle();
+        console.log(JSON.stringify({ shown, read: ttsTexts }));
+        """, before=_AUTO_NARRATE)
+        self.assertEqual(r["shown"], 0, "an empty replay left something in the feed")
+        self.assertEqual(r["read"], ["The innkeeper steps into the rain."])
+
+    def test_missed_blocks_are_read_one_after_another(self):
+        """One clip at a time, each asked for when the one before ends: a
+        new clip cuts off the one playing, so asking for all at once played
+        only the last."""
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        stream().onerror(); advance(5000);
+        send({ replay_batch: history.concat([
+          { text: 'The innkeeper steps into the rain.', id: 5 },
+          { text: 'Back so soon?', npc: 'Innkeeper', id: 6 },
+          { text: 'I knock again.', player: 'Mira', id: 7 },
+          { text: 'A bolt slides back.', id: 8 },
+        ]) });
+        const asked = [];
+        for (let i = 0; i < 4; i++) {
+          advance(1000); await settle();
+          asked.push(ttsTexts.length);
+          endClip();
+        }
+        console.log(JSON.stringify({ asked, read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(r["asked"], [1, 2, 3, 3], "clips were not asked for one at a time")
+        self.assertEqual(r["read"][0], "The innkeeper steps into the rain.")
+        self.assertIn("Back so soon?", r["read"][1])
+        self.assertEqual(r["read"][2], "A bolt slides back.")
+
+    def test_the_browser_voice_reads_missed_blocks_in_order_too(self):
+        """With no server voice (/tts answers 503), the page speaks with the
+        browser's own voice; the catch-up goes on from each spoken block."""
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        stream().onerror(); advance(5000);
+        send({ replay_batch: history.concat([
+          { text: 'The innkeeper steps into the rain.', id: 5 },
+          { text: 'Back so soon?', npc: 'Innkeeper', id: 6 },
+        ]) });
+        advance(1000); await settle();
+        const first = __spoken.map(u => u.text);
+        __spoken[__spoken.length - 1].onend();   // the browser finishes speaking it
+        advance(1000); await settle();
+        console.log(JSON.stringify({ first, all: __spoken.map(u => u.text) }));
+        """ % _HISTORY, before=_AUTO_NARRATE + """
+        const __spoken = [];
+        globalThis.speechSynthesis = { speaking: false, pending: false, getVoices: () => [],
+                                       cancel() {}, speak(u) { __spoken.push(u); } };
+        globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+        globalThis.fetch = async () => ({ ok: false, status: 503, arrayBuffer: async () => new ArrayBuffer(0) });
+        """)
+        self.assertEqual(r["first"], ["The innkeeper steps into the rain."])
+        self.assertEqual(len(r["all"]), 2, r["all"])
+        self.assertIn("Back so soon?", r["all"][1])
+
+    def test_a_block_that_fails_to_play_does_not_stop_the_catch_up(self):
+        """No browser voice to fall back on, and /tts fails once (a 502)."""
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        stream().onerror(); advance(5000);
+        send({ replay_batch: history.concat([
+          { text: 'The innkeeper steps into the rain.', id: 5 },
+          { text: 'A bolt slides back.', id: 6 },
+        ]) });
+        advance(1000); await settle();
+        console.log(JSON.stringify({ read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE + """
+        const __realFetch = globalThis.fetch;
+        let __failures = 1;
+        globalThis.fetch = async (url, opts) => {
+          if (url === '/tts' && __failures-- > 0) {
+            ttsTexts.push(JSON.parse(opts.body).text);
+            return { ok: false, status: 502, arrayBuffer: async () => new ArrayBuffer(0) };
+          }
+          return __realFetch(url, opts);
+        };
+        """)
+        self.assertEqual(r["read"], ["The innkeeper steps into the rain.", "A bolt slides back."])
+
+    def test_the_catch_up_waits_for_the_clip_already_playing(self):
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        send({ text: 'The door creaks open.\\n', id: 5 });
+        advance(10000); await settle();        // read aloud: its clip is playing
+        stream().onerror(); advance(2000);     // a network blip; the clip plays on
+        send({ replay_batch: history.concat([
+          { text: 'The door creaks open.', id: 5 },
+          { text: 'The innkeeper steps into the rain.', id: 6 },
+        ]) });
+        advance(1000); await settle();
+        const during = { asked: ttsTexts.length, playing: __sources.filter(s => s.playing).length };
+        endClip(); advance(1000); await settle();
+        console.log(JSON.stringify({ during, read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(r["during"], {"asked": 1, "playing": 1}, "the catch-up cut off the clip playing")
+        self.assertEqual(r["read"], ["The door creaks open.", "The innkeeper steps into the rain."])
+
+    def test_a_second_reconnect_keeps_the_blocks_not_read_yet(self):
+        """Wi-Fi often comes back a few seconds after the screen: the
+        `online` event reconnects again in the middle of the catch-up."""
+        r = _run("""
+        const history = %s;
+        const after = history.concat([
+          { text: 'The innkeeper steps into the rain.', id: 5 },
+          { text: 'Back so soon?', npc: 'Innkeeper', id: 6 },
+          { text: 'A bolt slides back.', id: 7 },
+        ]);
+        send({ replay_batch: history });
+        stream().onerror(); advance(5000);
+        send({ replay_batch: after });
+        advance(1000); await settle();          // the first missed block is playing
+        stream().onerror(); advance(3000);      // and the stream drops again
+        send({ replay_batch: after });
+        for (let i = 0; i < 4; i++) { advance(1000); await settle(); endClip(); }
+        console.log(JSON.stringify({ read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(len(r["read"]), 3, r["read"])
+        self.assertEqual(r["read"][0], "The innkeeper steps into the rain.")
+        self.assertIn("Back so soon?", r["read"][1])
+        self.assertEqual(r["read"][2], "A bolt slides back.")
+
+    def test_narration_still_typing_when_the_feed_is_rebuilt_is_read(self):
+        """A locked phone stops typing mid-reveal; the wake reconnect wipes the
+        unfinished block before it got its play bar, so it was never read."""
+        r = _run("""
+        const history = %s;
+        const LONG = 'Rain drums on the roof. '.repeat(12) + 'The last line ends here.';
+        send({ replay_batch: history });
+        send({ text: LONG, id: 5 });
+        advance(1000);                          // a few words in
+        stream().onerror(); advance(1000);      // the wake reconnect
+        send({ replay_batch: history.concat([{ text: LONG, id: 5 }]) });
+        advance(1000); await settle();
+        console.log(JSON.stringify({ read: ttsTexts.map(t => t.slice(-24)) }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(r["read"], ["The last line ends here."])
+
+    def test_an_npc_line_held_back_when_the_feed_is_rebuilt_is_read(self):
+        """An NPC line waits for the typewriter; a wipe before it was shown
+        means it was never offered either."""
+        r = _run("""
+        const history = %s;
+        const LONG = 'Rain drums on the roof. '.repeat(12) + 'The last line ends here.';
+        send({ replay_batch: history });
+        send({ text: LONG, id: 5 });
+        advance(500);
+        send({ text: 'Back so soon?', npc: 'Innkeeper', id: 6 });   // held: still typing
+        stream().onerror(); advance(1000);
+        send({ replay_batch: history.concat([{ text: LONG, id: 5 }, { text: 'Back so soon?', npc: 'Innkeeper', id: 6 }]) });
+        for (let i = 0; i < 3; i++) { advance(1000); await settle(); endClip(); }
+        console.log(JSON.stringify({ read: ttsTexts.map(t => t.slice(-24)) }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(len(r["read"]), 2, r["read"])
+        self.assertEqual(r["read"][0], "The last line ends here.")
+        self.assertIn("Back so soon?", r["read"][1])
+
+    def test_a_milestone_spend_is_not_shown_or_read_as_narration(self):
+        """Live, a spend shows no block; the replay drew it as narration,
+        and the catch-up would read its name aloud."""
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        stream().onerror(); advance(5000);
+        send({ replay_batch: history.concat([
+          { milestone_spend: 'Mira', label: 'Milestone', text: 'Mira', id: 5 },
+          { text: 'The innkeeper steps into the rain.', id: 6 },
+        ]) });
+        for (let i = 0; i < 3; i++) { advance(1000); await settle(); endClip(); }
+        console.log(JSON.stringify({ read: ttsTexts, blocks: feed().length }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(r["read"], ["The innkeeper steps into the rain."])
+        self.assertEqual(r["blocks"], 4, "the spend was drawn as a block")
+
+    def test_a_clear_ends_the_catch_up(self):
+        """/dnd new clears the display; the old campaign's missed blocks must
+        not go on being read over the new, empty feed."""
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        stream().onerror(); advance(5000);
+        send({ replay_batch: history.concat([
+          { text: 'The innkeeper steps into the rain.', id: 5 },
+          { text: 'A bolt slides back.', id: 6 },
+        ]) });
+        advance(1000); await settle();          // the first missed block is playing
+        send({ clear: true });
+        advance(2000); await settle();
+        endClip(); advance(1000); await settle();
+        console.log(JSON.stringify({ read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE + """
+        // the sidebar the clear handler also resets lives in another section
+        const _playerData = {};
+        const _sidebarBtn = document.createElement('button');
+        function _setSidebarVisible() {}
+        """)
+        self.assertEqual(r["read"], ["The innkeeper steps into the rain."])
+
+    def test_a_clip_that_never_loads_does_not_hold_up_the_catch_up(self):
+        """After a sleep, the /tts request of the clip that was loading can
+        hang on a dead socket; waiting for its end would wait forever."""
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        send({ text: 'The door creaks open.\\n', id: 5 });
+        advance(10000); await settle();        // its /tts request never answers
+        stream().onerror(); advance(2000);
+        send({ replay_batch: history.concat([
+          { text: 'The door creaks open.', id: 5 },
+          { text: 'The innkeeper steps into the rain.', id: 6 },
+        ]) });
+        advance(1000); await settle();
+        console.log(JSON.stringify({ read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE + """
+        const __realFetch = globalThis.fetch;
+        let __hang = 1;
+        globalThis.fetch = (url, opts) => {
+          if (url === '/tts' && __hang-- > 0) { ttsTexts.push(JSON.parse(opts.body).text); return new Promise(() => {}); }
+          return __realFetch(url, opts);
+        };
+        """)
+        self.assertEqual(r["read"], ["The door creaks open.", "The innkeeper steps into the rain."])
+
+    def test_a_clip_frozen_by_the_sleep_does_not_hold_up_the_catch_up(self):
+        """iOS suspends audio while the phone sleeps; the clip that was
+        playing then never reports its end."""
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        send({ text: 'The door creaks open.\\n', id: 5 });
+        advance(10000); await settle();        // playing
+        _ttsCtx.state = 'interrupted';          // the phone sleeps
+        stream().onerror(); advance(2000);
+        send({ replay_batch: history.concat([
+          { text: 'The door creaks open.', id: 5 },
+          { text: 'The innkeeper steps into the rain.', id: 6 },
+        ]) });
+        advance(1000); await settle();
+        console.log(JSON.stringify({ read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(r["read"], ["The door creaks open.", "The innkeeper steps into the rain."])
+
+    def test_a_block_with_nothing_to_read_does_not_stop_the_catch_up(self):
+        """A line of markdown marks only (an empty `****`) renders no words."""
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        stream().onerror(); advance(5000);
+        send({ replay_batch: history.concat([
+          { text: 'The innkeeper steps into the rain.', id: 5 },
+          { text: '****', id: 6 },
+          { text: 'A bolt slides back.', id: 7 },
+        ]) });
+        for (let i = 0; i < 3; i++) { advance(1000); await settle(); endClip(); }
+        console.log(JSON.stringify({ read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(r["read"], ["The innkeeper steps into the rain.", "A bolt slides back."])
+
+    def test_tapping_stop_ends_the_catch_up(self):
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        stream().onerror(); advance(5000);
+        send({ replay_batch: history.concat([
+          { text: 'The innkeeper steps into the rain.', id: 5 },
+          { text: 'Back so soon?', npc: 'Innkeeper', id: 6 },
+        ]) });
+        advance(1000); await settle();
+        __feed.querySelectorAll('.tts-play-btn').find(b => b.classList.contains('tts-playing')).click();
+        advance(1000); await settle();
+        send({ text: 'The bolt stays shut.\\n', id: 7 });   // later, live narration
+        advance(10000); await settle();
+        endClip(); advance(1000); await settle();             // and it plays to its end
+        console.log(JSON.stringify({ read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(r["read"], ["The innkeeper steps into the rain.", "The bolt stays shut."])
+
+    def test_live_narration_takes_over_from_the_catch_up(self):
+        """New narration cuts off the missed block playing, as it cuts off
+        any clip; the older missed blocks don't come back after it."""
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        stream().onerror(); advance(5000);
+        send({ replay_batch: history.concat([
+          { text: 'The innkeeper steps into the rain.', id: 5 },
+          { text: 'Back so soon?', npc: 'Innkeeper', id: 6 },
+        ]) });
+        advance(1000); await settle();
+        send({ text: 'The bolt stays shut.\\n', id: 7 });   // live, mid catch-up
+        advance(10000); await settle();
+        endClip(); advance(1000); await settle();
+        console.log(JSON.stringify({ read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(r["read"], ["The innkeeper steps into the rain.", "The bolt stays shut."])
 
 class ResumeTests(unittest.TestCase):
     """A sleeping phone's stream can look open and receive nothing, with no

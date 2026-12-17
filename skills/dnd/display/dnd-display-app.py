@@ -1124,9 +1124,17 @@ def _persist_log() -> None:
         pass
 
 
+# Every logged line gets an id that only grows: epoch milliseconds, or one more
+# than the last id when two lines land in the same millisecond or the clock was
+# set back. A page compares the replay's ids with the newest line it showed to
+# tell which ones it missed.
+_last_log_id = 0
+
+
 def _load_log() -> None:
     """Load a previously persisted text log on startup.
     Handles both old string format and new dict format."""
+    global _last_log_id
     try:
         with open(LOG_FILE, encoding="utf-8") as f:
             data = json.load(f)
@@ -1137,11 +1145,28 @@ def _load_log() -> None:
                 if isinstance(item, str):
                     item = {"text": item}
                 _text_log.append(item)
+                if isinstance(item, dict) and isinstance(item.get("id"), int):
+                    _last_log_id = max(_last_log_id, item["id"])
     except Exception:
         pass
 
 
 _load_log()
+
+
+def _append_log(entry: dict, payload: dict) -> None:
+    """Add one line to the replay log and the session tail with its id, and
+    send its live message (`payload`, same id) to every open page. Sent under
+    the log lock, so lines go out in id order and none lands both in a
+    connecting page's replay and in its live queue (see /stream)."""
+    global _last_log_id
+    with _text_log_lock:
+        _last_log_id = max(int(_time.time() * 1000), _last_log_id + 1)
+        entry["id"] = payload["id"] = _last_log_id
+        _text_log.append(entry)
+        with _tail_lock:   # in id order too: /dnd load replays the tail
+            _tail_buffer.append(entry)
+        _broadcast(payload)
 
 
 # ─── Character / combat stats ─────────────────────────────────────────────────
@@ -1395,13 +1420,9 @@ def chunk():
         if is_milestone_award and data.get("reason"):
             payload["reason"] = str(data["reason"]).strip()[:240]
             log_entry["reason"] = payload["reason"]
-        with _text_log_lock:
-            _text_log.append(log_entry)
-        with _tail_lock:
-            _tail_buffer.append(log_entry)
+        _append_log(log_entry, payload)
         _persist_log()
         _persist_tail()
-        _broadcast(payload)
         return "", 204
 
     # Inspiration and XP awards carry no text from stdin — build synthetic text.
@@ -1415,13 +1436,9 @@ def chunk():
         if reason:
             payload["reason"] = reason
             log_entry["reason"] = reason
-        with _text_log_lock:
-            _text_log.append(log_entry)
-        with _tail_lock:
-            _tail_buffer.append(log_entry)
+        _append_log(log_entry, payload)
         _persist_log()
         _persist_tail()
-        _broadcast(payload)
         # Also update player inspiration state in stats.
         # NOTE: _persist_stats() acquires _stats_lock internally — capture the snapshot
         # inside the lock, then call persist/broadcast OUTSIDE to avoid deadlock.
@@ -1443,13 +1460,9 @@ def chunk():
             return "", 204
         payload = {"xp_award": xp_data, "text": xp_data.get("summary", "")}
         log_entry = {"xp_award": xp_data, "text": xp_data.get("summary", "")}
-        with _text_log_lock:
-            _text_log.append(log_entry)
-        with _tail_lock:
-            _tail_buffer.append(log_entry)
+        _append_log(log_entry, payload)
         _persist_log()
         _persist_tail()
-        _broadcast(payload)
         return "", 204
 
     # Player/npc/dice/tutor/action text comes from send.py (no ANSI/chrome) — light clean only.
@@ -1502,14 +1515,10 @@ def chunk():
     except Exception:
         pass
 
-    with _text_log_lock:
-        _text_log.append(log_entry)
-    with _tail_lock:
-        _tail_buffer.append(log_entry)
+    _append_log(log_entry, payload)
 
     _persist_log()
     _persist_tail()
-    _broadcast(payload)
     return "", 204
 
 
@@ -2259,13 +2268,9 @@ def player_dice():
     except Exception:
         pass
 
-    with _text_log_lock:
-        _text_log.append(log_entry)
-    with _tail_lock:
-        _tail_buffer.append(log_entry)
+    _append_log(log_entry, payload)
     _persist_log()
     _persist_tail()
-    _broadcast(payload)
 
     # Correlate against any pending DM request. Case-insensitive match on the
     # character name — drop them from the request's expected-rollers set and
@@ -2713,27 +2718,29 @@ def drain_player_input():
 @app.route("/stream")
 def stream():
     q: queue.Queue = queue.Queue(maxsize=256)
-    with _clients_lock:
-        _clients.append(q)
-        # Register this client's bound character (phones pass ?character=/?char=);
-        # the main display passes neither. Drives dice-request phone-vs-screen routing.
-        _ch = (request.args.get("character") or request.args.get("char") or "").strip().lower()[:48]
-        if _ch:
-            _client_chars[q] = _ch
-
-    # Send the current scene immediately on connect so the browser
-    # starts with the right background even mid-session.
-    initial_scene = SCENES[_current_scene_name] | {"name": _current_scene_name}
-    q.put_nowait({"scene": initial_scene})
 
     # Replay recent entries so late-connecting / reconnecting browsers catch up.
     # _text_log is the durable session record (maxlen=2000); replay only the
     # last 200 chunks — the browser renders this batch on join, not the whole
     # log, so a late joiner isn't shown sessions 1..N rendered at them.
+    # Sent even when empty: the page then knows it has the whole log, and a
+    # feed left from before a /clear it slept through is cleared.
+    # Registered and snapshotted under the log lock (as _append_log sends):
+    # each line reaches this page once, in the replay or live after it.
     with _text_log_lock:
-        recent = list(_text_log)[-200:]
-    if recent:
-        q.put_nowait({"replay_batch": recent})
+        with _clients_lock:
+            _clients.append(q)
+            # Register this client's bound character (phones pass ?character=/?char=);
+            # the main display passes neither. Drives dice-request phone-vs-screen routing.
+            _ch = (request.args.get("character") or request.args.get("char") or "").strip().lower()[:48]
+            if _ch:
+                _client_chars[q] = _ch
+        # The current scene first, so the browser starts with the right
+        # background even mid-session; taken after registering, so a scene
+        # change from here on arrives live.
+        initial_scene = SCENES[_current_scene_name] | {"name": _current_scene_name}
+        q.put_nowait({"scene": initial_scene})
+        q.put_nowait({"replay_batch": list(_text_log)[-200:]})
 
     # Send current stats so the sidebar is populated immediately on (re)connect.
     with _stats_lock:

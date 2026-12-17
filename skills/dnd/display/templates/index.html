@@ -4478,6 +4478,10 @@ let _currentInlineEl = null;  // tracks open <em>/<strong> during typewriter
 let lastChunkTime   = Date.now();
 let idleTimer       = null;
 let _typeTimer      = null;   // the typewriter's next tick
+// Ids of the narration lines in the block being typed (or still queued for
+// it): not offered yet, as the block gets its play bar only when finished.
+let _feedTypingIds  = [];
+let _feedHeldNpcIds = [];     // NPC lines waiting for the typewriter, oldest first
 
 // ── Markdown segment parser ───────────────────────────────────────────────────
 // Converts a text string into typed queue items for the typewriter.
@@ -4846,6 +4850,7 @@ function flushNewBlock() {
   if (currentEl) {
     _addBlockBadge(currentEl);
     _addTtsBar(currentEl);
+    _feedTypingIds = [];
     const div = document.createElement('div');
     div.className = 'divider';
     div.textContent = '✦';
@@ -4903,6 +4908,7 @@ function _flushForBlock() {
   if (currentEl) {
     _addBlockBadge(currentEl);
     _addTtsBar(currentEl);
+    _feedTypingIds = [];
   }
   currentEl = null;
   clearTimeout(idleTimer);
@@ -5055,6 +5061,7 @@ function renderNPCBlock(name, text, isReplay) {
 
 function _renderNPCBlockNow(name, text, isReplay) {
   _flushForBlock();
+  if (!isReplay) _feedHeldNpcIds.shift();   // held blocks are released in order
 
   const block = document.createElement('div');
   block.className = 'npc-block';
@@ -5297,13 +5304,18 @@ function renderXpBlock(xpData) {
 }
 
 // ── Replay batch (reconnect / session resume) ─────────────────────────
-function renderReplayBatch(items) {
+// Returns the narration blocks (those with a play bar) of the items whose id
+// `missedIf(id)` accepts, each tagged with its id: what this page missed.
+// None when `missedIf` is null (a fresh page).
+function renderReplayBatch(items, missedIf) {
   // Every (re)connect replays the recent history, so the replay REPLACES the
   // feed. Appending it added another copy of the transcript per reconnect.
   _wipeFeedNow();
   flushNewBlock();
+  const starts = [];   // [index of the item's first block, item id]
   items.forEach(item => {
     if (!item) return;
+    starts.push([textContent.children.length, item.id]);
     if (item.inspiration_award) {
       renderInspirationBlock(item.inspiration_award, item.reason || '');
       return;
@@ -5312,6 +5324,7 @@ function renderReplayBatch(items) {
       renderMilestoneBlock(item.milestone_award, item.label || 'Milestone', item.reason || '', true);
       return;
     }
+    if (item.milestone_spend) return;   // no feed block live either
     if (item.xp_award) {
       renderXpBlock(item.xp_award);
       return;
@@ -5341,12 +5354,29 @@ function renderReplayBatch(items) {
     }
   });
 
-  const div = document.createElement('div');
-  div.className = 'divider';
-  div.textContent = '✦';
-  textContent.appendChild(div);
+  const missed = [];
+  if (missedIf) {
+    const blocks = [...textContent.children];
+    starts.forEach(([at, id], i) => {
+      if (typeof id !== 'number' || !missedIf(id)) return;
+      const end = i + 1 < starts.length ? starts[i + 1][0] : blocks.length;
+      blocks.slice(at, end).forEach(b => {
+        if (!b.querySelector(':scope > .tts-bar')) return;
+        b.dataset.logId = id;
+        missed.push(b);
+      });
+    });
+  }
+
+  if (items.length) {   // an empty log replays nothing: no divider under nothing
+    const div = document.createElement('div');
+    div.className = 'divider';
+    div.textContent = '✦';
+    textContent.appendChild(div);
+  }
 
   scrollToBottom();
+  return missed;
 }
 
 // Empty the feed at once and stop the typewriter, so nothing from before
@@ -5362,6 +5392,8 @@ function _wipeFeedNow() {
   clearTimeout(_typeTimer);   // or its next tick starts a second loop on new text
   _pendingBlocks = [];
   _pendingSince  = 0;
+  _feedTypingIds = [];
+  _feedHeldNpcIds = [];
   textContent.innerHTML = '';
   userScrolledUp = false;   // the old scroll position went with the old feed
 }
@@ -6739,6 +6771,7 @@ function _ttsBrowserSpeak(btn, text) {
       btn.setAttribute('aria-label', 'Listen to narration');
       _ttsActivePlayBtn = null;
     }
+    _ttsReadNext();
   };
   last.onend = done;
   last.onerror = done;
@@ -6784,7 +6817,7 @@ async function _ttsPlayBlock(btn, blockEl) {
   if (btn.classList.contains('tts-playing')) { _ttsStopActive(); return; }
   _ttsStopActive();
   const text = _ttsExtractText(blockEl);
-  if (!text) return;
+  if (!text) { _ttsReadNext(); return; }   // nothing to read: a catch-up goes on
 
   if (!_ttsServerOk && _TTS_HAS_BROWSER) { _ttsBrowserSpeak(btn, text); return; }
 
@@ -6828,7 +6861,7 @@ async function _ttsPlayBlock(btn, blockEl) {
     _ttsActiveSource = source;
 
     source.onended = () => {
-      if (_ttsActiveSource === source) {
+      if (_ttsActiveSource === source) {   // played to the end, not stopped
         _ttsActiveSource = null;
         if (_ttsActivePlayBtn === btn) {
           btn.innerHTML = _SVG_SPEAKER;
@@ -6836,6 +6869,7 @@ async function _ttsPlayBlock(btn, blockEl) {
           btn.setAttribute('aria-label', 'Listen to narration');
           _ttsActivePlayBtn = null;
         }
+        _ttsReadNext();
       }
     };
     source.start(0);
@@ -6859,6 +6893,7 @@ async function _ttsPlayBlock(btn, blockEl) {
         }
       }, 3000);
       _ttsActivePlayBtn = null;
+      _ttsReadNext();   // a missed block that can't play: go on to the next
     }
     _ttsActiveSource = null;
   }
@@ -6910,8 +6945,30 @@ function _ttsBuildVoiceMenu() {
 
 // Above 0 while a replay (history) is rendered (see connect()): replayed
 // blocks get their play button but Auto Narrate leaves them alone. Otherwise
-// every reconnect asked /tts for every replayed block at once.
+// every reconnect asked /tts for every replayed block at once, and each clip
+// cut off the one before. The catch-up below reads the ones this page missed.
 let _ttsSuppressAuto = 0;
+
+// Narration that arrived while the stream was down (see connect()), read
+// aloud oldest first: each block when the one before has played to its end.
+// A tap on a play button, or new narration, ends the run.
+let _ttsCatchUp = [];
+function _ttsReadInOrder(blocks) {
+  _ttsCatchUp = blocks;
+  if (!_ttsPlaying()) _ttsReadNext();   // else the clip playing starts it when it ends
+}
+// A clip is really playing: not still loading (its request may hang on a
+// socket the sleep killed) and not frozen in a context the sleep suspended.
+function _ttsPlaying() {
+  if (_ttsActiveSource) return !!_ttsCtx && _ttsCtx.state === 'running';
+  return !!_ttsUtterance && _TTS_HAS_BROWSER && speechSynthesis.speaking;
+}
+function _ttsReadNext() {
+  const blockEl = _ttsCatchUp.shift();
+  if (!blockEl || !_ttsAutoNarrate) { _ttsCatchUp = []; return; }
+  const btn = blockEl.querySelector('.tts-play-btn');
+  if (btn) _ttsPlayBlock(btn, blockEl);
+}
 
 function _addTtsBar(blockEl) {
   if (!_TTS_AVAILABLE || !blockEl) return;
@@ -6924,7 +6981,11 @@ function _addTtsBar(blockEl) {
   playBtn.className = 'tts-play-btn';
   playBtn.innerHTML = _SVG_SPEAKER;
   playBtn.setAttribute('aria-label', 'Listen to narration');
-  playBtn.addEventListener('click', e => { e.stopPropagation(); _ttsPlayBlock(playBtn, blockEl); });
+  playBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    _ttsCatchUp = [];   // the player chose what to hear
+    _ttsPlayBlock(playBtn, blockEl);
+  });
   bar.appendChild(playBtn);
 
   const voiceBtn = document.createElement('button');
@@ -6946,6 +7007,7 @@ function _addTtsBar(blockEl) {
   blockEl.appendChild(bar);
 
   if (_ttsAutoNarrate && !_ttsSuppressAuto) {
+    _ttsCatchUp = [];   // new narration: the older missed blocks are past
     // Defer one tick so the bar is in the DOM before triggering the click path
     setTimeout(() => _ttsPlayBlock(playBtn, blockEl), 0);
   }
@@ -7768,6 +7830,24 @@ let evtSource = null;
 let reconnectDelay = 1000;
 let _retryTimer = null;   // the reconnect onerror scheduled, if any
 
+// The newest log id (see the server's _append_log) this page has shown, or
+// null before its first replay. A reconnect's replay compares against it to
+// find the narration that arrived while the stream was down.
+let _feedSeenId = null;
+function _noteSeen(id) {
+  if (typeof id === 'number' && id > (_feedSeenId || 0)) _feedSeenId = id;
+}
+// Missed: newer than anything received, or received but not offered yet:
+// still typing or held back when the feed is rebuilt, or still waiting in
+// the catch-up when the stream dropped again.
+function _feedMissedIf() {
+  if (_feedSeenId == null) return null;   // a fresh page missed nothing
+  const seen = _feedSeenId;
+  const unread = new Set([..._feedTypingIds, ..._feedHeldNpcIds,
+                          ..._ttsCatchUp.map(b => Number(b.dataset.logId))]);
+  return id => id > seen || unread.has(id);
+}
+
 function connect() {
   // Announce this client's bound character (phones only) so the server can tell
   // whether a prescribed roll's target has a live phone (→ route there) or not
@@ -7875,12 +7955,18 @@ function connect() {
       if (turnSectionEl) turnSectionEl.style.display = 'none';
       _sidebarBtn.classList.remove('visible');
       _setSidebarVisible(true);   // reset to visible for next campaign
+      _ttsCatchUp = [];           // the old campaign's missed blocks are not read on
       clearDisplay();
     }
     if (payload.replay_batch) {
+      let missed = [];
       _ttsSuppressAuto++;
-      try { renderReplayBatch(payload.replay_batch); } finally { _ttsSuppressAuto--; }
+      try { missed = renderReplayBatch(payload.replay_batch, _feedMissedIf()); } finally { _ttsSuppressAuto--; }
+      _feedSeenId = _feedSeenId || 0;   // a replay was shown: from now on, newer ids are news
+      payload.replay_batch.forEach(item => _noteSeen(item && item.id));
+      _ttsReadInOrder(missed);
     }
+    _noteSeen(payload.id);
     if (payload.replay) {
       _ttsSuppressAuto++;
       try { renderReplay(payload.replay); } finally { _ttsSuppressAuto--; }  // legacy fallback
@@ -7907,6 +7993,7 @@ function connect() {
       } else if (payload.player) {
         renderPlayerBlock(payload.player, payload.text);
       } else if (payload.npc) {
+        if (typeof payload.id === 'number') _feedHeldNpcIds.push(payload.id);   // before: it may render at once
         renderNPCBlock(payload.npc, payload.text);
       } else if (payload.dice) {
         renderDiceBlock(payload.text);
@@ -7914,6 +8001,7 @@ function connect() {
         renderTutorBlock(payload.text);
       } else {
         handleIncomingText(payload.text);
+        if (typeof payload.id === 'number') _feedTypingIds.push(payload.id);   // after: it may flush the block before
       }
     }
   };
