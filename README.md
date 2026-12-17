@@ -685,6 +685,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/build_supplemental.py --character ~/.claude/
 
 This fetches descriptions from dnd5e.wikidot.com for any missing entries and writes them to `data/dnd5e_supplemental.json`. Run it once after creating or importing a character. A pre-built supplemental covering Circle of Spores, Thief archetype features, and several Xanathar's spells ships with the skill.
 
+A homebrew spell, or any spell you want described your own way, can be pushed as an object instead of a name, in `cantrips` or `prepared`: `{"name": "Ember Lash", "level": 2, "desc": "A lash of embers…"}`. The sheet shows its level (*Ember Lash 2nd*), and clicking it shows the pushed description, as plain text, with no lookup; `build_supplemental.py` doesn't fetch it either. A spell pushed as a plain name works as before.
+
 The sidebar:
 - Shows compact dual-column cards for parties of 2+ (full ability grid for solo play)
 - HP bars shift green → yellow → red as HP drops

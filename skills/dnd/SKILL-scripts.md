@@ -189,6 +189,8 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --replace-players --json '{
 
 # sheet sub-keys: attacks, spells ({slots, save_dc, attack_bonus, cantrips, prepared} or null),
 # features ([{name, text}]), inventory ([strings])
+# cantrips / prepared items: a name ("Fire Bolt") or an object {"name", "level", "desc"}. The sheet shows
+# the level; clicking a spell with a desc shows that text instead of the SRD entry (homebrew, non-SRD spells)
 # sheet is optional — omit if you only need the stats sidebar without the full sheet modal
 # speed: a number means feet (30 → "30 ft"); a string with its own unit is shown as written ("9 m", "30 ft, fly 60 ft")
 

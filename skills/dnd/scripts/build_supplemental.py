@@ -211,10 +211,21 @@ def _extract_names_from_character(path: str) -> list[tuple[str, str]]:
             if name and len(name) > 2:
                 entries.append((name, "spell"))
 
-    # Also grab spell names from spellcasting JSON-like sections
-    for m in re.finditer(r'"(?:cantrips|prepared)"\s*:\s*\[([^\]]+)\]', content):
-        for nm in re.findall(r'"([^"]+)"', m.group(1)):
-            entries.append((nm, "spell"))
+    # Also grab spell names from spellcasting JSON-like sections. A spell there
+    # is a name or an object {"name", "level", "desc"}; one that carries its own
+    # desc needs no fetch. Arrays that are not valid JSON get the old loose scan.
+    decoder = json.JSONDecoder()
+    for m in re.finditer(r'"(?:cantrips|prepared)"\s*:\s*(?=\[)', content):
+        try:
+            items, _ = decoder.raw_decode(content, m.end())
+        except ValueError:
+            loose = re.match(r'\[([^\]]+)\]', content[m.end():])
+            items = re.findall(r'"([^"]+)"', loose.group(1)) if loose else []
+        for item in items:
+            if isinstance(item, dict):
+                item = None if item.get("desc") else item.get("name")
+            if isinstance(item, str) and item.strip():
+                entries.append((item.strip(), "spell"))
 
     # Features section
     feat_section = re.search(r"## Features.*?\n(.*?)(?=\n## |\Z)", content, re.S | re.I)

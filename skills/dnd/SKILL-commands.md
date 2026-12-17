@@ -160,7 +160,7 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
    }'
    ```
 
-   For casters, add `"spells": {"cantrips":["..."],"level1":["..."]}` inside `sheet`. Omit for non-casters.
+   For casters, add `"spells": {"cantrips":["..."],"prepared":["..."]}` inside `sheet`. Omit for non-casters. A spell the SRD lacks (homebrew) goes in as an object instead of a name, `{"name":"...","level":2,"desc":"..."}`: the sheet shows its level, and clicking it shows `desc` instead of an SRD lookup.
 
    `speed`: a number means feet (30 → "30 ft"); a string with its own unit is shown as written ("9 m", "30 ft, fly 60 ft").
 
