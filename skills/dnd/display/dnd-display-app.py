@@ -20,12 +20,15 @@ Endpoints:
     GET  /srd-lookup           → look up a spell/item/feature/condition by name
 """
 
+import codecs
+import errno
 import hmac
 import json
 import os
 import queue
 import re
 import secrets
+import stat
 import subprocess
 import sys
 import threading
@@ -59,8 +62,9 @@ except Exception:
 import functools as _functools
 import script_ranges
 
-from paths import find_campaign as _find_campaign
-from name_registry import slug as _registry_slug
+from paths import find_campaign as _find_campaign, campaign_dir as _campaign_dir
+# file_stems: the name as given, then its slugs (Ann Lee → ann-lee, ann_lee).
+from name_registry import file_stems as _file_stems
 from utf8io import read_text as _read_text
 
 # Audio module — degrades silently if numpy not installed
@@ -169,6 +173,11 @@ _rate_buckets: dict[str, list] = {}
 _rate_lock = threading.Lock()
 _RATE_WINDOW = 60    # seconds
 _RATE_MAX    = 20    # requests per window per IP
+# A phone roll sent at once writes to the DM's input like a move, so it is
+# limited like one, in a bucket of its own so that rolling never refuses the
+# player's next move.
+_ROLL_RATE_MAX = 30
+_roll_rate_buckets: dict = {}
 
 
 def _rate_ok(ip: str, buckets: dict = _rate_buckets, limit: int = _RATE_MAX) -> bool:
@@ -394,6 +403,35 @@ def _staged_snapshot() -> dict:
     return {k: {"text": v["text"], "ready": v["ready"]} for k, v in _staged.items()}
 
 
+_queue_file_lock = threading.Lock()
+
+
+def _queue_append(content: str) -> None:
+    """Add lines to .input_queue, one entry per line.
+
+    Appending rather than overwriting keeps every entry that lands before the
+    DM drains the file: a phone roll and a typed action, or two fired actions.
+    The DM's loop takes the file as soon as it exists, so it never exists
+    without its lines: a new queue is written aside and moved into place, and
+    an existing one gets the lines in a single append. The lock keeps two
+    requests from writing at once and fusing their lines.
+    """
+    data = content.encode("utf-8")
+    with _queue_file_lock:
+        try:
+            fd = os.open(QUEUE_FILE, os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0))
+        except FileNotFoundError:
+            fresh = QUEUE_FILE + ".new"
+            with open(fresh, "wb") as f:
+                f.write(data)
+            os.replace(fresh, QUEUE_FILE)
+            return
+        try:
+            os.write(fd, (b"\n" if os.fstat(fd).st_size else b"") + data)
+        finally:
+            os.close(fd)
+
+
 def _check_auto_trigger() -> None:
     """Move staged-and-ready actions into the DM-gated queue file (.input_queue).
 
@@ -411,13 +449,13 @@ def _check_auto_trigger() -> None:
         if not (all_ready and enough):
             return
         char_names = list(_staged.keys())
-        lines      = [f'[{c}]: {e["text"]}' for c, e in _staged.items()]
-        content    = "\n".join(lines)
+        # Each move with the rolls its phone sent with it, rolls first.
+        lines      = [line for c, e in _staged.items()
+                      for line in _roll_lines(c, e.get("rolls", [])) + [f'[{c}]: {e["text"]}']]
         _staged.clear()
 
     try:
-        with open(QUEUE_FILE, "w", encoding="utf-8") as f:
-            f.write(content)
+        _queue_append("\n".join(lines))
     except Exception:
         char_names = []
 
@@ -439,7 +477,10 @@ def _token_ok() -> bool:
 app = Flask(__name__)
 
 app.config['TEMPLATES_AUTO_RELOAD'] = True
-CORS(app)
+# Any origin may call the display's routes, except the player journal: in
+# localhost mode it has no token, so a page from another site could read a
+# player's notes. The phone's page is same-origin and needs no CORS.
+CORS(app, resources={r"^/(?!journal(?:/|$)).*": {}})
 
 # Wire audio broadcast after _broadcast is defined (see bottom of file)
 # — done lazily via set_broadcast() called after app is created.
@@ -1139,9 +1180,19 @@ def _persist_log() -> None:
         pass
 
 
+# Every logged line gets an id that only grows: epoch milliseconds, or one more
+# than the last id when two lines land in the same millisecond or the clock was
+# set back. A page compares the replay's ids with the newest line it showed to
+# tell which ones it missed. Each line also keeps the time it was logged
+# (`ts`), which the id stops being once it runs ahead of the clock: the page
+# reads aloud only missed lines from the last few minutes.
+_last_log_id = 0
+
+
 def _load_log() -> None:
     """Load a previously persisted text log on startup.
     Handles both old string format and new dict format."""
+    global _last_log_id
     try:
         with open(LOG_FILE, encoding="utf-8") as f:
             data = json.load(f)
@@ -1152,11 +1203,33 @@ def _load_log() -> None:
                 if isinstance(item, str):
                     item = {"text": item}
                 _text_log.append(item)
+                if isinstance(item, dict) and isinstance(item.get("id"), int):
+                    _last_log_id = max(_last_log_id, item["id"])
     except Exception:
         pass
 
 
 _load_log()
+
+
+def _append_log(entry: dict, payload: dict, tail: bool = True) -> None:
+    """Add one line to the replay log and the session tail with its id, and
+    send its live message (`payload`, same id) to every open page. Sent under
+    the log lock, so lines go out in id order and none lands both in a
+    connecting page's replay and in its live queue (see /stream).
+    `tail=False` keeps it out of the session tail, which /dnd load replays
+    through send.py: for feed cards that are not part of the story."""
+    global _last_log_id
+    with _text_log_lock:
+        now = int(_time.time() * 1000)
+        _last_log_id = max(now, _last_log_id + 1)
+        entry["id"] = payload["id"] = _last_log_id
+        entry["ts"] = now
+        _text_log.append(entry)
+        if tail:
+            with _tail_lock:   # in id order too: /dnd load replays the tail
+                _tail_buffer.append(entry)
+        _broadcast(payload)
 
 
 # ─── Character / combat stats ─────────────────────────────────────────────────
@@ -1410,13 +1483,9 @@ def chunk():
         if is_milestone_award and data.get("reason"):
             payload["reason"] = str(data["reason"]).strip()[:240]
             log_entry["reason"] = payload["reason"]
-        with _text_log_lock:
-            _text_log.append(log_entry)
-        with _tail_lock:
-            _tail_buffer.append(log_entry)
+        _append_log(log_entry, payload)
         _persist_log()
         _persist_tail()
-        _broadcast(payload)
         return "", 204
 
     # Inspiration and XP awards carry no text from stdin — build synthetic text.
@@ -1430,13 +1499,9 @@ def chunk():
         if reason:
             payload["reason"] = reason
             log_entry["reason"] = reason
-        with _text_log_lock:
-            _text_log.append(log_entry)
-        with _tail_lock:
-            _tail_buffer.append(log_entry)
+        _append_log(log_entry, payload)
         _persist_log()
         _persist_tail()
-        _broadcast(payload)
         # Also update player inspiration state in stats.
         # NOTE: _persist_stats() acquires _stats_lock internally — capture the snapshot
         # inside the lock, then call persist/broadcast OUTSIDE to avoid deadlock.
@@ -1458,13 +1523,9 @@ def chunk():
             return "", 204
         payload = {"xp_award": xp_data, "text": xp_data.get("summary", "")}
         log_entry = {"xp_award": xp_data, "text": xp_data.get("summary", "")}
-        with _text_log_lock:
-            _text_log.append(log_entry)
-        with _tail_lock:
-            _tail_buffer.append(log_entry)
+        _append_log(log_entry, payload)
         _persist_log()
         _persist_tail()
-        _broadcast(payload)
         return "", 204
 
     # Player/npc/dice/tutor/action text comes from send.py (no ANSI/chrome) — light clean only.
@@ -1517,14 +1578,10 @@ def chunk():
     except Exception:
         pass
 
-    with _text_log_lock:
-        _text_log.append(log_entry)
-    with _tail_lock:
-        _tail_buffer.append(log_entry)
+    _append_log(log_entry, payload)
 
     _persist_log()
     _persist_tail()
-    _broadcast(payload)
     return "", 204
 
 
@@ -1810,9 +1867,12 @@ def stats():
     _persist_stats()
     # Browsers merge incoming cards by name, so they are told which ones left.
     _broadcast({"stats": current, **({"players_removed": removed} if removed else {})})
-    # Broadcast any round-based effect expiries after the stats update
+    # Round-based effect expiries after the stats update, logged so their
+    # cards survive a reconnect's replay
     for evt in _effect_expire_events:
-        _broadcast({"effect_expired": evt})
+        _append_log({"effect_expired": evt}, {"effect_expired": evt}, tail=False)
+    if _effect_expire_events:
+        _persist_log()
 
     # Update expected player count for staged-input auto-trigger
     global _expected_count
@@ -1851,13 +1911,17 @@ def effects_expire():
                         p["concentration"] = None
                 else:
                     new_effects.append(e)
+            # Every open page posts here when its countdown ends: only the
+            # post that removed the effect makes a card.
+            if len(new_effects) < len(p.get("effects", [])):
+                expire_evt = {"owner": p["name"], "name": name, "was_concentration": was_conc}
             p["effects"] = new_effects
-            expire_evt = {"owner": p["name"], "name": name, "was_concentration": was_conc}
             break
         current = dict(_current_stats)
 
     if expire_evt:
-        _broadcast({"effect_expired": expire_evt})
+        _append_log({"effect_expired": expire_evt}, {"effect_expired": expire_evt}, tail=False)
+        _persist_log()
     _broadcast({"stats": current})
     _persist_stats()
     return "", 204
@@ -2206,11 +2270,14 @@ def player_dice():
 
     Body: {"character": "Piper", "spec": "1d20", "modifier": 5,
            "advantage": "normal" | "advantage" | "disadvantage",
-           "label": "Stealth check"  (optional)}
+           "label": "Stealth check"  (optional),
+           "hold": true  (optional: the phone sends it with the next move)}
 
     Rolls server-side (secrets.randbelow → uniform, non-spoofable), broadcasts
     a dice-typed entry on the feed, and returns the result so the phone can
-    finish its slot-machine animation on the real value.
+    finish its slot-machine animation on the real value. A roll that answers
+    no pending /dice-request also goes to the DM's queue at once as
+    `[<Character>] (roll): <text>`.
     """
     if not _token_ok():
         return "Forbidden", 403
@@ -2220,8 +2287,19 @@ def player_dice():
     spec      = str(data.get("spec", "1d20")).strip().lower()
     modifier  = int(data.get("modifier", 0) or 0)
     adv       = str(data.get("advantage", "normal")).strip().lower()
-    label     = re.sub(r"[`\\$]", "", str(data.get("label", ""))[:60]).strip()
+    # The roll text can go into the DM's input (the queue, or a --dice-request
+    # --wait), so the label is cleaned exactly like a typed action's text.
+    label     = _sanitize_input(str(data.get("label", ""))[:60])
     req_id    = str(data.get("request_id", "")).strip()[:24]
+    # "Send with my next message": the phone keeps the roll and sends it with
+    # the player's next move (/player-input/stage "rolls"), so it isn't queued.
+    # A roll answering a dice request is never held: the DM is waiting for it.
+    hold      = data.get("hold") is True and not req_id
+    # The phone's name field is free text: use the party's spelling, matched in
+    # any case as a request roll is, so the roll reads and queues under it.
+    with _stats_lock:
+        known = {p["name"] for p in _current_stats.get("players", [])}
+    character = next((k for k in known if k.lower() == character.lower()), character)
 
     m = re.fullmatch(r"(\d{1,2})d(\d{1,3})", spec)
     if not m:
@@ -2278,13 +2356,9 @@ def player_dice():
     except Exception:
         pass
 
-    with _text_log_lock:
-        _text_log.append(log_entry)
-    with _tail_lock:
-        _tail_buffer.append(log_entry)
+    _append_log(log_entry, payload)
     _persist_log()
     _persist_tail()
-    _broadcast(payload)
 
     # Correlate against any pending DM request. Case-insensitive match on the
     # character name — drop them from the request's expected-rollers set and
@@ -2307,6 +2381,25 @@ def player_dice():
                             _dice_done.pop(next(iter(_dice_done)))
     if pending_changed:
         _broadcast({"dice_pending": _dice_pending_snapshot()})
+
+    # A roll that answered a pending request already reaches the DM through
+    # the request's wait; any other roll goes to the DM's queue at once, where
+    # it wakes the autorun wait like a move. ("any" requests aren't tracked,
+    # so their rolls come this way.)
+    # It goes into the DM's input, so it passes the checks a typed action
+    # passes (the name too, or the wrapper drops the queue), and it is one
+    # party member's, never "Everybody": with no party pushed yet, nothing is
+    # queued. A device queues at most _ROLL_RATE_MAX rolls a minute. The roll
+    # is already on the feed, so a failed queue write must not turn it into an
+    # error on the phone.
+    member = bool(known) and _char_ok(character, known) and character != "Everybody"
+    if (not pending_changed and not hold and member
+            and _device_ok(request.headers.get("X-DND-Device", ""), request.remote_addr) == "approved"
+            and _rate_ok(request.remote_addr or "?", _roll_rate_buckets, _ROLL_RATE_MAX)):
+        try:
+            _queue_append(f"[{character}] (roll): {text}")
+        except OSError as e:
+            print(f"[dice] could not queue the roll for the DM: {e}", file=sys.stderr)
 
     return jsonify(dict(result, request_id=req_id or None)), 200
 
@@ -2429,6 +2522,21 @@ def dice_request_cancel(request_id):
     return jsonify({"results": results}), 200
 
 
+def _active_campaign() -> str:
+    """The active campaign's name from CAMP_FILE, or "" when there is none.
+
+    Sanitised with the same allowlist + length cap as a character name.
+    CAMP_FILE is writable by anyone inside the LAN+token trust boundary (via
+    push_stats.py --set-campaign), so a malicious value here could pivot to
+    arbitrary `<name>.md` reads via os.path.join.
+    """
+    try:
+        camp = open(CAMP_FILE, encoding="utf-8").read().strip()
+    except Exception:
+        camp = ""
+    return re.sub(r"[^A-Za-z0-9_-]", "", camp)[:50]
+
+
 @app.route("/character/<character>", methods=["GET"])
 def get_character_sheet(character):
     """Return the markdown content of a PC sheet for the active campaign.
@@ -2449,32 +2557,13 @@ def get_character_sheet(character):
     if not _token_ok():
         return "Forbidden", 403
 
-    safe = re.sub(r"[^A-Za-z0-9 _-]", "", character).strip()[:50]
-    if not safe:
+    names = _file_stems(character)
+    if not names:
         return "Bad character name", 400
-
-    try:
-        camp = open(CAMP_FILE, encoding="utf-8").read().strip()
-    except Exception:
-        camp = ""
-    # Sanitise the campaign name with the same allowlist + length cap as the
-    # character argument. CAMP_FILE is writable by anyone inside the LAN+token
-    # trust boundary (via push_stats.py --set-campaign), so a malicious value
-    # here could pivot to arbitrary `<name>.md` reads via os.path.join.
-    camp = re.sub(r"[^A-Za-z0-9_-]", "", camp)[:50]
+    safe = names[0]
+    camp = _active_campaign()
 
     root = os.environ.get("DND_CAMPAIGN_ROOT", os.path.expanduser("~/.claude/dnd"))
-    # The phone asks by display name ("Ann Lee"); sheets are often saved under
-    # a slug: ann-lee.md, or ann_lee.md, the name npc_rename.py --type pc
-    # gives the file. Try the name as given, then each slug. npc_rename slugs
-    # the full name ("Zoë Hart" -> zoë_hart), so this one is taken from the
-    # name as sent; slug() keeps only word characters and "_", so it can hold
-    # no path separator or dot.
-    names = []
-    for n in (safe, re.sub(r"[^a-z0-9]+", "-", safe.lower()).strip("-"),
-              _registry_slug(character[:100])):
-        if n and n not in names:
-            names.append(n)
     candidates = []
     if camp:
         candidates += [os.path.join(root, "campaigns", camp, "characters", f"{n}.md") for n in names]
@@ -2490,6 +2579,220 @@ def get_character_sheet(character):
             return Response(body, mimetype="text/markdown; charset=utf-8")
 
     return f"No sheet found for '{safe}' in campaign '{camp}'", 404
+
+
+# ─── Player journal ───────────────────────────────────────────────────────────
+# <campaign>/journal/ holds the files players read on their phones. Visibility
+# is a folder rule: the DM keeps hidden prep anywhere else, so only fixed file
+# names inside journal/ are ever served, and a visible file can still hide a
+# part of itself inside Obsidian comments (%% … %%).
+
+# Every %% starts or ends a hidden part, code or not. The stripper parses no
+# markdown, so it can't misjudge what is code: it may hide more than
+# Obsidian's reading view, never less.
+_HIDDEN_RE = re.compile(r"%%.*?(?:%%|\Z)", re.S)
+
+
+def _strip_hidden(text: str) -> str:
+    """Remove Obsidian comments (%% … %%), inline or across lines.
+
+    An unclosed %% hides everything to the end of the file: a forgotten
+    closing marker must hide too much, never show what was meant to be hidden.
+    """
+    return _HIDDEN_RE.sub("", text)
+
+
+def _journal_file_ok(name: str) -> bool:
+    """A bare markdown file name: a stem of letters, marks and digits in any
+    script, spaces, "_" and "-", so no path separator and no dot in it."""
+    stem, _, ext = name.rpartition(".")
+    return (ext == "md" and bool(stem) and (unicodedata.category(stem[0])[0] in "LN" or stem[0] == "_")
+            and all(unicodedata.category(c)[0] in "LMN" or c in " _-" for c in stem))
+
+# Where the OS can, journal/ is opened once without following a link, and
+# each file is opened inside that open folder, so swapping journal/ for a
+# link mid-request changes nothing. Elsewhere (Windows) both are resolved
+# with realpath, which also sees through a junction.
+_JOURNAL_DIR_FD = (hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
+                   and os.open in os.supports_dir_fd)
+
+
+# A Windows link or junction is a "name surrogate" reparse point. Other
+# reparse points, such as cloud files (OneDrive), are ordinary files here.
+_LINK_REPARSE_TAGS = (getattr(stat, "IO_REPARSE_TAG_SYMLINK", 0xA000000C),
+                      getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003))
+
+
+def _is_link_stat(st) -> bool:
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) in _LINK_REPARSE_TAGS
+
+
+def _read_journal_file(camp_dir: str, names: list):
+    """Bytes of the first of `names` that is a regular file directly inside
+    <camp_dir>/journal/, reached through no link; None if there is none.
+
+    A missing file, a link or anything but a regular file (a FIFO is skipped
+    without blocking) counts as absent and the next name is tried. A file
+    that is there but can't be read raises OSError: the caller reports it
+    rather than serve another file. A hard link is served like any file:
+    making one is a deliberate act by the DM, unlike a stray link.
+    """
+    absent = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
+    journal = os.path.join(camp_dir, "journal")
+    if _JOURNAL_DIR_FD:
+        try:
+            folder = os.open(journal, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except (OSError, ValueError):
+            return None
+        try:
+            for name in names:
+                try:
+                    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+                except ValueError:
+                    continue
+                except OSError as e:
+                    if e.errno in absent:
+                        continue
+                    raise
+                try:
+                    f = os.fdopen(fd, "rb")
+                except BaseException:
+                    os.close(fd)
+                    raise
+                with f:
+                    if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                        return f.read()
+            return None
+        finally:
+            os.close(folder)
+    # Without dir_fd: refuse a link or junction for journal/ or the file,
+    # check by realpath that the file sits directly in the campaign's own
+    # journal/, and make sure the file opened is the file checked (samestat
+    # compares st_dev and st_ino as Python ints, so 128-bit file IDs too).
+    try:
+        if _is_link_stat(os.lstat(journal)):
+            return None
+    except (OSError, ValueError):
+        return None
+    real = os.path.normcase(os.path.realpath(journal))
+    if real != os.path.normcase(os.path.join(os.path.realpath(camp_dir), "journal")):
+        return None
+    for name in names:
+        path = os.path.join(journal, name)
+        try:
+            checked = os.lstat(path)
+        except ValueError:
+            continue
+        except OSError as e:
+            if e.errno in absent:
+                continue
+            raise
+        if (_is_link_stat(checked) or not stat.S_ISREG(checked.st_mode)
+                or os.path.normcase(os.path.dirname(os.path.realpath(path))) != real):
+            continue
+        with open(path, "rb") as f:
+            if os.path.samestat(os.fstat(f.fileno()), checked):
+                return f.read()
+    return None
+
+
+# A byte order mark says how the file is encoded, and is not served. UTF-32
+# LE comes before UTF-16 LE: its mark starts with the same two bytes.
+_JOURNAL_BOMS = ((codecs.BOM_UTF8, "utf-8-sig"),
+                 (codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+                 (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"))
+
+
+def _decode_journal(raw: bytes):
+    """The text of a journal file: decoded by its byte order mark if it has
+    one (Notepad's "Unicode" is UTF-16), else as UTF-8.
+
+    None for a file without a mark that holds a NUL byte, most likely UTF-16
+    or UTF-32 saved without one. Read as UTF-8 its "%%" would be "%\\0%\\0",
+    so nothing in it would be hidden: it is refused, never guessed at.
+    """
+    for bom, encoding in _JOURNAL_BOMS:
+        if raw.startswith(bom):
+            return raw.decode(encoding, errors="replace")
+    if b"\0" in raw:
+        return None
+    return raw.decode("utf-8", errors="replace")
+
+
+def _serve_journal_file(names: list, missing: str):
+    """Serve one fixed file from the active campaign's journal/ folder.
+
+    Every journal route serves through this function, and nothing else in the
+    campaign folder (state.md, npcs.md, world.md, dm/ — the DM's hidden prep)
+    is reachable from it. `names` are bare file names the route builds, tried
+    in order; the first regular file found is returned as text/markdown with
+    its hidden parts (%% … %%) stripped, so they never leave the machine.
+    Its line endings reach the phone as "\\n", whichever it was saved with.
+
+    - A name with a path separator or a leading dot is refused.
+    - No link is followed, neither journal/ nor the file: a link would
+      publish a file kept outside the folder.
+
+    Returns (`missing`, 404) when none of the names exists, and a 500 when
+    one exists but can't be read or decoded reliably.
+    """
+    camp = _active_campaign()
+    if not camp:
+        return "No active campaign", 404
+    try:
+        raw = _read_journal_file(str(_campaign_dir(camp)),
+                                 [n for n in names if _journal_file_ok(n)])
+    except OSError:
+        return "Read error", 500
+    if raw is None:
+        return missing, 404
+    text = _decode_journal(raw)
+    if text is None:
+        return "Unsupported encoding", 500
+    # Line endings first ("\r\n" from Notepad, a lone "\r" from an old Mac
+    # editor), so the hidden parts are cut from the same text either way.
+    text = re.sub(r"\r\n?", "\n", text)
+    body = _strip_hidden(text)
+    resp = Response(body, mimetype="text/markdown")   # Flask adds charset=utf-8
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
+
+
+def _journal_access_ok() -> bool:
+    """The token check for a journal route, plus, in localhost mode (no
+    token), a check that the request is addressed to this machine. A page on
+    another site can point its own name at 127.0.0.1 (DNS rebinding); the
+    browser then treats the display as that site, but the Host header still
+    carries the other site's name."""
+    if not _token_ok():
+        return False
+    if _lan_token is not None:
+        return True
+    host = request.host.lower()
+    host = host[:host.index("]") + 1] if host.startswith("[") and "]" in host else host.split(":")[0]
+    return host in _LOCAL_HOSTS
+
+
+@app.route("/journal/notes/<character>", methods=["GET"])
+def get_journal_notes(character):
+    """Return a character's notes, journal/<name>-notes.md, as text/markdown.
+
+    Used by the Notes tab of a phone opened as that character. <name> is
+    found the way the Sheet tab finds a sheet: the name as given, then its
+    slugs (Ann Lee -> ann-lee-notes.md). Devices aren't bound to characters,
+    so any client with the token can read any character's notes; the docs
+    tell the DM to keep secrets out of them.
+    """
+    if not _journal_access_ok():
+        return "Forbidden", 403
+    names = _file_stems(character)
+    if not names:
+        return "Bad character name", 400
+    return _serve_journal_file([f"{n}-notes.md" for n in names], "No notes yet")
 
 
 @app.route("/device/approve", methods=["POST"])
@@ -2521,11 +2824,31 @@ def device_deny():
     return "", 204
 
 
+_MOVE_ROLLS_MAX = 5     # the phone keeps its newest five
+# A roll's text as the display makes it is at most about 245 characters; a
+# held one is cut there, so its queue line stays within the wrapper's cap.
+_ROLL_TEXT_MAX = 250
+
+
+def _roll_lines(character: str, texts: list) -> list:
+    """Queue lines for the rolls a phone held and sent with a move.
+
+    A held roll is the phone's text, like the move itself: cleaned the same
+    way and not checked against the rolls the display made. It goes under
+    the move's character, never a name taken from the text.
+    """
+    cleaned = (_sanitize_input(t) for t in texts)
+    return [f"[{character}] (roll): {t}" for t in cleaned if t]
+
+
 @app.route("/player-input/stage", methods=["POST"])
 def stage_input():
     """Stage a player action for review. Broadcasts staged_inputs to all displays.
 
-    Body: {"character": "Mira", "text": "draws her rapier"}
+    Body: {"character": "Mira", "text": "draws her rapier",
+           "rolls": ["Mira rolls 1d20+5: [12] +5 = 17 — Stealth"]  (optional)}
+    "rolls" are the texts of rolls the phone held for this move ("Send with my
+    next message"); they reach the queue with it, just before the action.
     """
     if not _token_ok():
         return "Forbidden", 403
@@ -2554,11 +2877,21 @@ def stage_input():
     # In solo mode (1 expected player), skip the manual Ready step and auto-trigger.
     solo = (_expected_count == 1)
 
+    rolls = data.get("rolls") if isinstance(data.get("rolls"), list) else []
+    rolls = [t[:_ROLL_TEXT_MAX] for t in rolls[-_MOVE_ROLLS_MAX:]
+             if isinstance(t, str) and _sanitize_input(t)]
+
     with _staged_lock:
+        # The phone let go of the rolls it sent with a move this one replaces:
+        # they stay with the character's move.
+        # A resent move (a retry after a lost answer) doesn't repeat them.
+        kept = _staged.get(character, {}).get("rolls", [])
         _staged[character] = {
             "text":      text,
             "ready":     solo,
             "timestamp": _time.time(),
+            "rolls":     (kept + [t for t in rolls if t not in kept])[-_MOVE_ROLLS_MAX:],
+            "device":    device_id,   # where a withdrawn move's rolls go back to
         }
         snap = _staged_snapshot()
 
@@ -2612,6 +2945,8 @@ def unstage_input():
     """Remove a character's staged action (e.g. player wants to edit it).
 
     Body: {"character": "Mira"}
+    Returns {"rolls": [...]}: the texts of the rolls the phone sent with the
+    move, which the phone holds again for the next one.
     """
     if not _token_ok():
         return "Forbidden", 403
@@ -2624,11 +2959,14 @@ def unstage_input():
     character = str(data.get("character", ""))[:50].strip()
 
     with _staged_lock:
-        _staged.pop(character, None)
+        removed = _staged.pop(character, None) or {}
         snap = _staged_snapshot()
 
     _broadcast({"staged_inputs": snap})
-    return "", 204
+    # Its rolls go back to the phone that sent them, held again for its next
+    # move; withdrawn from another display, they'd go with someone else's.
+    back = removed.get("rolls", []) if removed.get("device") == device_id else []
+    return jsonify({"rolls": back}), 200
 
 
 @app.route("/player-input/skip", methods=["POST"])
@@ -2656,10 +2994,13 @@ def skip_input():
         return "Forbidden", 403
 
     with _staged_lock:
+        replaced = _staged.get(character, {})
         _staged[character] = {
             "text":      "skips their turn",
             "ready":     True,
             "timestamp": _time.time(),
+            "rolls":     replaced.get("rolls", []),   # as a replaced move's
+            "device":    replaced.get("device"),
         }
         snap = _staged_snapshot()
 
@@ -2695,18 +3036,21 @@ def submit_now():
     """
     if not _token_ok():
         return "Forbidden", 403
-    try:
-        content = open(QUEUE_FILE, encoding="utf-8").read()
-        os.unlink(QUEUE_FILE)
-    except FileNotFoundError:
-        return "No queue", 204
-    except Exception:
-        return "Error", 500
-    try:
-        with open(TRIGGER_FILE, "w", encoding="utf-8") as f:
-            f.write(content)
-    except Exception:
-        return "Error", 500
+    # Under the queue's lock, so no roll or move this process appends lands
+    # between the read and the unlink, in a file about to be deleted.
+    with _queue_file_lock:
+        try:
+            content = open(QUEUE_FILE, encoding="utf-8").read()
+            os.unlink(QUEUE_FILE)
+        except FileNotFoundError:
+            return "No queue", 204
+        except Exception:
+            return "Error", 500
+        try:
+            with open(TRIGGER_FILE, "w", encoding="utf-8") as f:
+                f.write(content)
+        except Exception:
+            return "Error", 500
     return "", 204
 
 
@@ -2732,27 +3076,31 @@ def drain_player_input():
 @app.route("/stream")
 def stream():
     q: queue.Queue = queue.Queue(maxsize=256)
-    with _clients_lock:
-        _clients.append(q)
-        # Register this client's bound character (phones pass ?character=/?char=);
-        # the main display passes neither. Drives dice-request phone-vs-screen routing.
-        _ch = (request.args.get("character") or request.args.get("char") or "").strip().lower()[:48]
-        if _ch:
-            _client_chars[q] = _ch
-
-    # Send the current scene immediately on connect so the browser
-    # starts with the right background even mid-session.
-    initial_scene = SCENES[_current_scene_name] | {"name": _current_scene_name}
-    q.put_nowait({"scene": initial_scene})
 
     # Replay recent entries so late-connecting / reconnecting browsers catch up.
     # _text_log is the durable session record (maxlen=2000); replay only the
     # last 200 chunks — the browser renders this batch on join, not the whole
     # log, so a late joiner isn't shown sessions 1..N rendered at them.
+    # Sent even when empty: the page then knows it has the whole log, and a
+    # feed left from before a /clear it slept through is cleared.
+    # Registered and snapshotted under the log lock (as _append_log sends):
+    # each line reaches this page once, in the replay or live after it.
     with _text_log_lock:
-        recent = list(_text_log)[-200:]
-    if recent:
-        q.put_nowait({"replay_batch": recent})
+        with _clients_lock:
+            _clients.append(q)
+            # Register this client's bound character (phones pass ?character=/?char=);
+            # the main display passes neither. Drives dice-request phone-vs-screen routing.
+            _ch = (request.args.get("character") or request.args.get("char") or "").strip().lower()[:48]
+            if _ch:
+                _client_chars[q] = _ch
+        # The current scene first, so the browser starts with the right
+        # background even mid-session; taken after registering, so a scene
+        # change from here on arrives live.
+        initial_scene = SCENES[_current_scene_name] | {"name": _current_scene_name}
+        q.put_nowait({"scene": initial_scene})
+        # With the server's clock, which times each line's `ts`.
+        q.put_nowait({"replay_batch": list(_text_log)[-200:],
+                      "now": int(_time.time() * 1000)})
 
     # Send current stats so the sidebar is populated immediately on (re)connect.
     with _stats_lock:
@@ -2831,10 +3179,11 @@ def stream():
     resp = Response(
         generate(),
         mimetype="text/event-stream",
+        # No Transfer-Encoding here: the server chunks a response without a
+        # Content-Length and says so itself, so setting it sent it twice.
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
-            "Transfer-Encoding": "chunked",
         },
     )
     # Force a single authoritative Connection header — Werkzeug otherwise

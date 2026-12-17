@@ -4,7 +4,7 @@ campaign_search.py — keyword search across campaign files.
 
 Usage:
     python3 campaign_search.py -c <campaign> <keyword> [keyword2 ...]
-    python3 campaign_search.py -c <campaign> <keyword> --files state,log,archive,world,npcs
+    python3 campaign_search.py -c <campaign> <keyword> --files state,continuity,log,archive,world,npcs
     python3 campaign_search.py -c <campaign> <keyword> -C 4   # context lines (default 3)
 
 Examples:
@@ -26,6 +26,7 @@ CAMPAIGNS_DIR = str(_campaigns_dir())
 
 FILE_MAP = {
     "state":   "state.md",
+    "continuity": "continuity-archive.md",  # archived session summaries
     "log":     "session-log.md",
     "archive": "session-log-archive.md",
     "world":   "world.md",
@@ -33,7 +34,9 @@ FILE_MAP = {
     "npcs":    "npcs.md",
     "npcsfull":"npcs-full.md",
 }
-DEFAULT_FILES = ["state", "log", "archive", "world", "npcs"]
+# "continuity" is searched by default: with cold_archive on, the archive lives
+# there instead of in state.md, and a default search should still cover it.
+DEFAULT_FILES = ["state", "continuity", "log", "archive", "world", "npcs"]
 
 
 def find_section_heading(lines, match_idx):
