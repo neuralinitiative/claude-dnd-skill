@@ -56,6 +56,16 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   load step's push example listed prepared spells under `level1`, a key the sheet never showed; it now says
   `prepared`. `build_supplemental.py` reads the object form in a character file and fetches nothing for a
   spell that has its own description.
+- **The phone shows the story above the Move input.** A phone (`?char=<Name>` or `?view=input`) hid the
+  narration feed, so a player saw only the action box and had to look up at the shared screen to read what
+  happened. The Move tab now holds the feed above the action box, typing at 72 ms per character, half the
+  desktop default, so it stays readable on a small screen (a Type Speed saved on the full display doesn't apply
+  there). A dice result or NPC line sent right behind the narration waits as long, in characters typed, as on
+  the desktop before it cuts in. Roll and Sheet hide the feed, together with its "New ↓" pill; back on Move it
+  opens at the newest line, or where the player was if they had scrolled back. The action box grows with a long
+  move, up to 30% of the screen, and the feed keeps its newest line in view as it gets shorter. In the Editorial
+  skin the feed sits on the reading canvas, since its light theme's ink matches the dark phone chrome. The
+  TV/desktop view is unchanged.
 
 ### Changed
 - **Quests and factions show as cards in the party sidebar.** Each row was cut off with an ellipsis at the

@@ -457,6 +457,8 @@ Your move  →  Sending…  →  Sent to the DM  →  ✓ The DM has your move  
 1. **Type and send** — staging is **one tap**. The action sends to the DM immediately (auto-ready) — no separate Stage / Mark Ready step. **Skip** passes the turn without typing.
 2. **Sent → received** — the strip flips to *Sent to the DM*, then to a **`✓ The DM has your move`** toast the moment the DM actually picks the action up off the queue (not just when it's staged), then *The DM is narrating…*, then back to *Your move*. This closes the loop so a player can always tell whether their turn is in.
 
+The **Move** tab also shows the story itself above the action box, so a player can read what just happened without looking up at the shared screen. It types at half the desktop speed (72 ms per character) to stay readable on a small screen, whatever Type Speed the browser has saved on the full display. Roll and Sheet hide it; back on Move it opens at the newest line, or where the player was if they had scrolled back to re-read.
+
 The panel shows a **"Next Turn"** countdown pie clock that loops at the configured autorun interval.
 
 **Device approval defaults to trusting any device on your LAN** — convenient for a casual home network. Set `DND_REQUIRE_APPROVAL=1` to restore the per-device approve/deny gate for public or untrusted networks.
