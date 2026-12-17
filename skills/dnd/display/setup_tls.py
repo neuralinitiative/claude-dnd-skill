@@ -25,7 +25,7 @@ from typing import List, Optional
 
 DISPLAY_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, DISPLAY_DIR)
-from runtime_paths import rt          # writable runtime dir (update-safe)
+from runtime_paths import rt, display_port   # runtime dir (update-safe); DND_DISPLAY_PORT
 CERT_FILE   = rt("cert.pem")
 KEY_FILE    = rt("key.pem")
 
@@ -176,10 +176,11 @@ def main() -> None:
 
 
 def _print_urls(lan_ip: Optional[str]) -> None:
+    port = display_port()
     print("Access URLs (after restart):")
-    print("  Localhost : https://localhost:5001")
+    print(f"  Localhost : https://localhost:{port}")
     if lan_ip:
-        print(f"  LAN       : https://{lan_ip}:5001")
+        print(f"  LAN       : https://{lan_ip}:{port}")
     print()
     print("Phone/tablet: open the LAN URL, accept the browser security warning")
     print("(one-time — tap Advanced → Proceed).")

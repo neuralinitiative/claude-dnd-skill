@@ -388,6 +388,8 @@ bash ${CLAUDE_SKILL_DIR}/display/start-display.sh --lan --tls
 
 Then open `http://localhost:5001` in your browser. HTTP is the default — no certificate warnings. For LAN devices use the IP URL printed at startup (e.g. `http://192.168.1.x:5001`). Use `--tls` only when the network is public or untrusted.
 
+The display uses port 5001 by default. If that port is taken, or you want a second display next to a running one, set `DND_DISPLAY_PORT` in the environment Claude Code runs in (e.g. `export DND_DISPLAY_PORT=5002`); the display and every script that talks to it read the same variable. See [the display README](skills/dnd/display/README.md) for running two displays at once.
+
 ### Viewing Options
 
 Open the display URL in a browser, then choose how to show it:
@@ -525,7 +527,7 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --world-time \
   '{"date":"7 Deepmonth 1312 CR","day_name":"Starday","time":"morning","season":"Deep Winter","weather":"overcast"}'
 ```
 
-Valid `time` values: `dawn`, `morning`, `midday`, `afternoon`, `evening`, `dusk`, `night`
+Valid `time` values: `dawn`, `morning`, `midday`, `afternoon`, `evening`, `dusk`, `night`. A descriptive time works too (`"dawn, ~6am"`, `"early evening"`); the clock's icon follows its first word that names a time of day.
 Valid `weather` values: `calm`, `clear`, `overcast`, `rainy`, `stormy`
 
 ### Sound Effects
@@ -634,6 +636,10 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --replace-players --json '{
 ```
 
 If `sheet` is omitted, the modal still opens but shows only the stats visible in the sidebar. Close with **Esc**, clicking outside the panel, or the ✕ button.
+
+A phone opened as a character (`?char=<Name>`) also has a **Sheet** tab that shows that character's file from the campaign's `characters/` folder, word for word. The file is found under the name as given (`characters/Aldric Vane.md`) or its slug: `aldric-vane.md`, or `aldric_vane.md`, the name `npc_rename.py --type pc` gives it. The global roster (`~/.claude/dnd/characters/`) is the fallback. Keep anything that player must not read in `state.md → ## DM Notes`, not in their sheet.
+
+A speed pushed as a number is shown in feet (`30` → `30 ft`); a speed with its own unit (`"9 m"`, `"30 ft, fly 60 ft"`) is shown as written.
 
 Clicking a spell or feature name inside the sheet opens a description modal sourced from the bundled SRD dataset. Scaling progressions (e.g. Sneak Attack damage) automatically collapse to the character's current level. If a spell or feature isn't in the core SRD dataset, a link to the relevant page on D&D 5e Wiki is shown instead. To extend the local dataset with non-SRD content from a character file:
 

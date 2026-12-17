@@ -47,12 +47,32 @@ with no setup required. This is the recommended mode for home and trusted networ
 - A plain HTTP server starts on `:8080` so devices can download `cert.pem`
 - Full per-platform install instructions are printed to the CLI (iOS, Android, Mac)
 
-In LAN mode a token is generated and stored at `.token`. The `send.py` and `push_stats.py`
-scripts read this file automatically.
+In LAN mode a token is generated and stored at `.token`. `send.py`, `push_stats.py` and
+`autorun_wait.py` send it whenever that file exists. A localhost-mode server checks no token,
+so they also work when there is none.
+
+**Port.** The display listens on port 5001 by default. To use another one, set
+`DND_DISPLAY_PORT` in the environment Claude Code runs in (for example
+`export DND_DISPLAY_PORT=5002` before starting `claude`). The server and every script that
+talks to it (`send.py`, `push_stats.py`, `autorun_wait.py`, `dice_player.py`, `wrapper.py`)
+read the same variable, so they always agree. A value that is not a port number stops them
+with an error instead of falling back to 5001.
+
+To run a second display beside one that is already running (another campaign, or a test
+display next to a game), don't use `start-display.sh`: it stops every running display
+first. Start the app directly with its own port and runtime directory, and run its scripts
+with the same two variables. Use the same scheme for both (HTTP, or both `--tls`), because
+the `.scheme` marker lives in this directory.
+
+```bash
+DND_DISPLAY_PORT=5002 DND_RUNTIME_DIR=/tmp/dnd-display-2 \
+  python3 ${CLAUDE_SKILL_DIR}/display/dnd-display-app.py
+```
 
 ### 3. Open the browser tab
 
 ```
+# 5001 is the default port (see DND_DISPLAY_PORT above)
 http://localhost:5001
 # or from another device (LAN mode):
 http://<your-machine-ip>:5001
@@ -86,10 +106,10 @@ to the sidebar on load.
 
 | Component | Role |
 |---|---|
-| `dnd-display-app.py` | Flask server — receives `send.py` POSTs, strips ANSI/TUI chrome, detects scene from keywords, pushes via SSE |
+| `dnd-display-app.py` | Flask server — receives `send.py` POSTs, strips ANSI codes and pure CLI rows (box borders, spinner and prompt lines, cost bars, the model/plan banner), detects scene from keywords, pushes via SSE |
 | `autorun_wait.py` | Blocking wait for autorun mode — pure-python (TCC-safe), drives the turn loop between responses |
 | `send.py` | Single pipeline for all display updates — narration, dice, NPC dialogue, stat changes, timed effects |
-| `push_stats.py` | Bulk stat pushes (party load, turn order, world time, factions) |
+| `push_stats.py` | Bulk stat pushes (party load, turn order, world time, factions); `--remove-player NAME` drops one card and leaves the others |
 | `check_input.py` | Drains the player input queue (autorun mode) — called at turn start |
 | `dm_help.py` | One-shot hint fired by the ◈ DM Help button on the display |
 | `audio.py` | Scans narration for SFX triggers; serves synthesized WAV files to browsers |
@@ -133,7 +153,9 @@ python3 push_stats.py --world-time \
   '{"date":"19 Ashveil 1312 AR","day_name":"Moonday","time":"morning","season":"Long Hollow","weather":"calm"}'
 ```
 
-Valid `time`: `dawn`, `morning`, `midday`, `afternoon`, `evening`, `dusk`, `night`
+Valid `time`: `dawn`, `morning`, `midday`, `afternoon`, `evening`, `dusk`, `night`.
+A descriptive time works too (`"dawn, ~6am"`, `"early evening"`): the clock's icon follows its
+first word that names a time of day.
 Valid `weather`: `calm`, `clear`, `overcast`, `rainy`, `stormy`
 
 ### Stat sidebar
@@ -181,9 +203,11 @@ When a round-based effect expires naturally (reaches 0 on turn advance), the dis
 
 **Headless fallback:** if the display is not running, use `tracker.py effect start/end/tick` — effects persist in `tracker.json` and expiry warnings print to terminal.
 
+**What the scripts post:** `tracker.py` posts nothing to the feed (effects get there through the `send.py` flags above), only the condition list to the sidebar. `calendar.py` posts the new date (`📅 …`) after `advance`, `rest`, `set` and `time`; if the display is down or doesn't answer within 3 seconds, the command carries on without it.
+
 ### Player input panel (autorun mode)
 
-When autorun is enabled, a collapsible input panel appears at the bottom of the display. Players on any device can submit their action before their turn with a **one-tap send** (no separate stage/ready step), and a status strip tracks the turn — *Your move → Sending… → Sent → ✓ The DM has your move → narrating*. The `✓ The DM has your move` toast fires when `check_input.py` actually drains the action off the queue (POST `/queue/consumed`), not just when it's staged. A pie-clock countdown shows the remaining wait window; the queued action is picked up automatically by `check_input.py` at turn start.
+When autorun is enabled, a collapsible input panel appears at the bottom of the display. Players on any device can submit their action before their turn with a **one-tap send** (no separate stage/ready step), and a status strip tracks the turn — *Your move → Sending… → Sent → ✓ The DM has your move → narrating*. The `✓ The DM has your move` toast fires when the autorun wait (`autorun_wait.py`) actually takes the action off the queue (POST `/queue/consumed`), not just when it's staged. A pie-clock countdown shows the remaining wait window; the queued action is picked up automatically by `check_input.py` at turn start.
 
 Device approval defaults to trusting any LAN device; set `DND_REQUIRE_APPROVAL=1` to restore the approve/deny gate.
 
@@ -193,6 +217,8 @@ Enable autorun:
 ```
 
 **Player Settings (phone):** each device has a Settings view with a **Text Size** stepper (per-browser font scaling, anti-FOUC), a **Narration** length slider (250–2500 words → `POST /narration-pref`, surfaced to the DM as a `[[Narration length…]]` directive), and — when the device is bound to a PC — a **Rolls** toggle that flips that character between players-roll and DM-auto-roll (`POST /roll-pref`, surfaced as a `[[<Char> roll mode: …]]` directive). See the main README's [Dice & Roll Handling](../../../README.md#dice--roll-handling).
+
+**Sheet tab (phone):** a phone bound to a character (`?char=<Name>`) shows that character's file (`GET /character/<name>`) as formatted text: headings, bold and italic, bullet and numbered lists, `>` quotes and pipe tables. A character file kept in an [Obsidian](https://obsidian.md) vault renders cleanly too: a leading YAML frontmatter block is dropped, trailing block IDs (` ^some-id`) are hidden, and `[[wikilinks]]` show only their label, as plain dotted-underlined text, never a link (`[[target|label]]` → *label*, `[[target#Heading]]` → *Heading*, `[[folder/target]]` or `[[target#^block]]` → *target*; an embed `![[portrait.png]]` → *portrait.png*). A `|` inside a wikilink doesn't split a table cell, and a callout (`> [!note] Title`) shows as a quote headed *Title*. None of it is required: plain markdown files need no change.
 
 ### DM Help button
 
@@ -211,9 +237,11 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 ### Text rendering
 
 - DM output is sent chunk by chunk via `send.py` after each narration block
-- ANSI escape codes and TUI chrome (borders, cost bars) are stripped server-side
-- Characters render one at a time at ~18ms/char (typewriter effect)
+- ANSI escape codes and rows that are CLI chrome (borders, cost bars, spinner and prompt lines) are stripped server-side. A model/plan banner row is dropped only when it leads with a model: a full model id (`claude-opus-4-1-20250805`), `Claude Code v2.0.14`, a model with a point version (`Sonnet 4.5`), or a model followed by its plan after a `·`, `•`, `|` or `│` separator (`Opus 4 · Claude Max`). A sentence that merely contains *professional*, *sonnet* or a model name is narration and is kept, and so is a list row such as `Professional · 2 gp/day`
+- Characters render one at a time at ~36 ms per character by default (typewriter effect); the **Type Speed** row in Settings
+  cycles Normal / Fast / Instant, and each browser remembers its choice across reloads (`localStorage["dnd-type-speed"]`). A hidden tab renders the text at once.
 - Gaps of >1.8 seconds between chunks start a new text block
+- A block is finished (its badge and play button added) 1.8 seconds after its last character is typed, or as soon as an NPC, player or dice block follows it, so the newest block never waits for the next message
 - All previous responses remain visible and scroll naturally
 - NPC dialogue renders with an amber border; dice results render in gold inline style; tutor hints render as collapsible parchment blocks
 
@@ -224,7 +252,11 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 **Nothing appears on screen**
 - Confirm Flask is running: `curl -s http://localhost:5001/ping` should return `ok` (use `https://` if started with `--tls`)
 - Confirm you're running the DM skill (`/dnd load`) rather than bare `claude`
+- If the display runs on another port, `DND_DISPLAY_PORT` must be set where Claude Code runs too, or `send.py` posts to 5001
 - Check the browser console for SSE connection errors
+
+**Display won't start: the port is taken**
+- `app.log` shows `Address already in use`: another program holds 5001. Set `DND_DISPLAY_PORT` to a free port (see *Port* under Setup)
 
 **Browser shows certificate warning**
 - Only expected when started with `--tls`. Click "Advanced → Proceed" once; the browser will remember it.
@@ -250,7 +282,7 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 
 **LAN mode — browsers on other devices can't connect**
 - Confirm the server started with `--lan` (look for `LAN mode (0.0.0.0:5001)` in output)
-- Check your machine's firewall allows port 5001 inbound TCP
+- Check your machine's firewall allows port 5001 (or your `DND_DISPLAY_PORT`) inbound TCP
 
 **TLS cert install — iOS**
 - In Safari, open `http://<your-ip>:8080/cert.pem` → tap Allow to download
