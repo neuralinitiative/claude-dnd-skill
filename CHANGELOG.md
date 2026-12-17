@@ -10,6 +10,13 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+## [2.9.0] — 2026-12-17 — Narration that stays on screen, settings that stick, and a date line that finally posts
+
+Thirteen fixes and small features from [@quave](https://github.com/quave) (Vlad Raevsky), most of them for the
+display companion, released together so an existing install updates once. Each one carries its own test. Nothing
+here changes how a campaign plays. The two differences a table will notice: 📅 date lines now appear in the feed
+after `calendar.py` moves time, and a dice request made with `--wait` gives up after 100 seconds instead of 120.
+
 ### Added
 - **The display remembers its Type Speed.** The Settings column's Type Speed step (Normal / Fast / Instant) lived
   only in the open page, so every reload or Chromecast restart went back to Normal mid-session. Each browser now
