@@ -20,7 +20,8 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   in SKILL.md says that facts in the campaign files are DM knowledge, not world knowledge, and that a
   disguised PC is perceived as they appear. The registry is updated live when a secret spreads and swept
   at `/dm:dnd end` with an apply/pick/skip list. Companion briefings are filtered through it. PC secrets are
-  asked about at character creation and import. New commands: `secret init | add | reveal | brief | list`.
+  asked about at character creation and import. An existing campaign is offered the registry once; a decline is
+  kept as `secrets: off` in `## Session Flags`. New commands: `secret init | add | reveal | brief | list`.
   The procedures live in `SKILL-secrets.md`, loaded only when a campaign uses the registry.
 
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff

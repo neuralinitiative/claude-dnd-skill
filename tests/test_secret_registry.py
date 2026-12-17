@@ -190,5 +190,28 @@ class CliTests(unittest.TestCase):
         self.assertFalse((SKILL / "scripts" / "secrets.py").exists())
 
 
+class OfferOnceTests(unittest.TestCase):
+    """Without a recorded decline, every load would offer the registry again."""
+
+    def _read(self, rel):
+        return (SKILL / rel).read_text(encoding="utf-8")
+
+    def test_load_offer_checks_and_records_the_decline(self):
+        offers = [ln for ln in self._read("SKILL-commands.md").splitlines()
+                  if "offer `/dm:dnd secret init`" in ln]
+        self.assertEqual(len(offers), 1)
+        self.assertIn("has no `secrets: off`", offers[0])
+        self.assertIn("declines, write `secrets: off`", offers[0])
+
+    def test_end_of_session_offer_respects_the_decline(self):
+        section = self._read("SKILL-secrets.md").split("## At end of session", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("offer `secret init`", section)
+        self.assertIn("`secrets: off`", section)
+
+    def test_flag_is_documented_in_the_state_template(self):
+        flags = self._read("templates/state.md").split("## Session Flags", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("secrets: off", flags)
+
+
 if __name__ == "__main__":
     unittest.main()

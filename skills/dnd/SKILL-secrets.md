@@ -39,6 +39,16 @@ What deserves an entry is anything whose spread would change how an NPC acts:
 Public events, what everyone in town saw, and things nobody would hide stay out. An NPC's own `Secret:` in
 `npcs-full.md` doesn't need an entry while that NPC is the only one who knows it.
 
+## Offering the registry
+
+A campaign without a `secrets.md` is offered one **once**. If the player declines, or puts it off, write
+`secrets: off` to `state.md → ## Session Flags` right away, not at the next save. The flag persists across
+sessions (absent = not asked yet). While it is there, never offer the registry again, at load or at the end
+of a session.
+
+The flag only silences the offer. The gate rule still applies, an existing `secrets.md` is still used, and the
+player can start a registry at any time with `/dm:dnd secret init` or `secret add`, which removes the flag.
+
 ## The scene brief
 
 ```bash
@@ -119,7 +129,8 @@ registered live:
 
 Present the batch as a numbered list, one line each (`+ Orrin → Known by: envoy-letter (S9, network (thieves' guild))`)
 and ask: *apply all / pick / skip*. Never write proposals silently. If `secrets.md` doesn't exist, skip this
-step unless the session created a secret worth registering; in that case offer `secret init`.
+step unless the session created a secret worth registering; in that case offer `secret init`, unless
+`## Session Flags` has `secrets: off` (a decline here writes it too).
 
 ## `/dm:dnd secret <init|add|reveal|brief|list> [...]`
 
@@ -132,8 +143,9 @@ step unless the session created a secret worth registering; in that case offer `
   For each answer, read the matching PC sheet (`characters/<PC>.md`) and `state.md → ## Live State Flags` /
   `## Current Situation`, and draft the entry with *Known by* = those the player names. Never guess anyone
   into *Known by*; if unsure, ask or leave them out. Don't seed entries from `Secret:` fields and don't mine
-  the session logs. Show the draft, apply the player's corrections, then write the file. Later entries are
-  added live as play reveals them.
+  the session logs. Show the draft, apply the player's corrections, then write the file, even if there is
+  nothing to register yet: an empty registry is what stops the offer from coming back. Remove `secrets: off`
+  from `## Session Flags` if it is there. Later entries are added live as play reveals them.
 - **`add <id> "<truth>" [cover:"<cover>"] [known:<A,B>] [kind:<k>]`**: new entry. *Known by* defaults to the
   PCs present.
 - **`reveal <id> to <A,B> [how]`**: add them to *Known by* (the current session and `how`, default `told`).
