@@ -251,6 +251,20 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
   and Sheet hide it; back on Move it opens at the newest line, or where the player was if they had scrolled back
 - NPC dialogue renders with an amber border; dice results render in gold inline style; tutor hints render as collapsible parchment blocks
 
+### Desktop (TV) layout
+
+On the full display the narration is a column of reading width, centred between the party
+sidebar and the corner column, under the scene title:
+
+- The column is 27em wide, about 60–65 characters a line, in every skin. It grows with the
+  **Text Size** control; the party sidebar takes the width the column leaves (210–300px).
+- The corner column stacks the world clock, the **Phone** button and the settings, spaced from
+  their measured heights. In the editorial skin the column clears the clock and the launcher rail.
+- The world clock shows `world_time.time` on its own line under the date. A long `date`, `time`
+  or `season` wraps inside the clock instead of widening it over the narration.
+- From 1100px wide, the sidebar, clock and settings text is 1.5× its base size.
+- The phone view (`?view=input`, `?char=`) is unchanged.
+
 ---
 
 ## Troubleshooting

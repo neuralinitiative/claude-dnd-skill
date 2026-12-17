@@ -77,6 +77,17 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   or a status such as `"Resolved: bell returned"` keeps its colour and shows the rest as that note. The `/stats`
   format is unchanged; the `push_stats.py --help` text and `SKILL-scripts.md` show the note.
 
+### Changed
+- **The desktop (TV) display reads in a column.** The narration ran about 95 characters a line
+  between the party sidebar and the settings, set off-centre; the editorial skin ran wider still.
+  It is now a 27em column (about 60–65 characters) centred between the sidebar and the corner
+  column in every skin, and it follows Text Size. The corner column stacks the clock, the Phone
+  button and the settings from their measured heights, so a taller clock no longer runs into them.
+  The clock shows the time of day under the date, and a long date, time or season wraps inside it
+  instead of widening it over the text. From 1100px wide the sidebar, clock and settings text is 1.5× larger.
+  In the editorial skin the newest narration no longer scrolls off the top: the closed input drawer
+  had reserved a screen's height under it. The phone view is unchanged.
+
 ### Fixed
 - **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute
   bucket as a device's own writes (`/player-input/stage`, `/player-input/ready`, the preference routes), so a phone
