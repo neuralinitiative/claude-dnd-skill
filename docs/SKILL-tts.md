@@ -38,6 +38,8 @@ chmod 600 ~/.config/claude-dnd/tts.key
 
 The skill reads from this path automatically. If you'd rather use an environment variable, export `DND_TTS_KEY` (or `GEMINI_API_KEY`) instead and skip the key file — env vars take precedence.
 
+The key is sent to Google only in the `x-goog-api-key` request header, never in the URL, so it stays out of proxy and server access logs.
+
 ### 3. Verify
 
 From the skill base directory:
@@ -69,7 +71,7 @@ If verification fails, check the **Troubleshooting** table at the bottom.
 
 Once the key is configured and the display companion is running:
 
-- A small speaker icon appears at the bottom-right of every narrator (`.dm-block`) and NPC (`.npc-block`) block. Click to play. Click again to stop.
+- A small speaker icon appears at the bottom-right of every narrator (`.dm-block`) and NPC (`.npc-block`) block once it has finished typing, including the newest one, without waiting for the next message. Click to play. Click again to stop.
 - A **Voices** dropdown next to it lets you switch narrator voice. The selection persists per-campaign in `state.md → ## Session Flags → tts_voice: <name>`.
 - The **Auto Narrate** row in the top-right audio controls is per-browser — toggle it on for your TV cast, off on your player phones. Setting is saved in `localStorage`.
 

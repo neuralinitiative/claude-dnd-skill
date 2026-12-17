@@ -21,6 +21,7 @@ import urllib.request
 
 DISPLAY_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(DISPLAY_DIR, "..", "scripts"))
+sys.path.insert(0, DISPLAY_DIR)
 PUSH = os.path.join(DISPLAY_DIR, "push_stats.py")
 
 try:
@@ -30,8 +31,22 @@ except Exception:
     RT = os.path.join(os.environ.get("DND_CAMPAIGN_ROOT", os.path.expanduser("~/.claude/dnd")), ".runtime")
 os.makedirs(RT, exist_ok=True)
 
+# Read the port before taking over the wait loop: a bad DND_DISPLAY_PORT stops
+# here with its error instead of vanishing in the best-effort POST at the end.
+from runtime_paths import display_port  # noqa: E402
+PORT = display_port()
+
 QFILE = os.path.join(RT, ".input_queue")
 SESSION_FILE = os.path.join(RT, ".autorun-session")
+TOKEN_FILE = os.path.join(RT, ".token")
+
+
+def _read_token() -> str:
+    """The LAN token, or "" in localhost mode, which writes no .token and checks none."""
+    try:
+        return open(TOKEN_FILE, encoding="utf-8").read().strip()
+    except FileNotFoundError:
+        return ""
 
 # Invalidate any previous wait loop by writing a new session id (python write — TCC-ok)
 my_session = secrets.token_hex(8)
@@ -95,15 +110,15 @@ if content:
     try:
         scheme_file = os.path.join(DISPLAY_DIR, ".scheme")
         scheme = open(scheme_file, encoding="utf-8").read().strip() if os.path.exists(scheme_file) else "http"
-        token = open(os.path.join(RT, ".token"), encoding="utf-8").read().strip()
+        token = _read_token()
         ctx = None
         if scheme == "https":
             ctx = ssl.create_default_context()
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
-        req = urllib.request.Request(f"{scheme}://localhost:5001/queue/consumed",
+        req = urllib.request.Request(f"{scheme}://localhost:{PORT}/queue/consumed",
                                      data=b"", method="POST",
-                                     headers={"X-DND-Token": token})
+                                     headers={"X-DND-Token": token} if token else {})
         urllib.request.urlopen(req, timeout=1, context=ctx)
     except Exception:
         pass
