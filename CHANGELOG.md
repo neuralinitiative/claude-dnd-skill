@@ -42,7 +42,9 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   token-checked in LAN mode), never another campaign file, a path taken from the request, a link or a pipe, and
   strips every Obsidian comment (`%% … %%`) before the file leaves the machine; an unclosed `%%` hides the rest of
   the file. Every `%%` starts or ends a hidden part, even inside code, so don't write `%%` in a journal file except
-  to hide something. The route sends no CORS headers, and in localhost mode answers only requests addressed to `localhost`,
+  to hide something. A file with a byte order mark (UTF-8, UTF-16 or UTF-32) is decoded by it, and Windows line
+  endings arrive as `\n`; a file without a mark that holds a NUL byte (UTF-16 saved without one) is refused, never
+  served, since nothing in it could be hidden. The route sends no CORS headers, and in localhost mode answers only requests addressed to `localhost`,
   `127.0.0.1` or `[::1]`, against DNS rebinding. Notes never show on the shared screen. The name lookup, shared with
   the Sheet tab, now keeps letters and marks in any script (`李明`, `किरण`, and `Zoë Hart` no longer reads as
   `Zo Hart`). `npc_rename.py --type pc` renames inside the players' notes and moves the PC's notes file with the

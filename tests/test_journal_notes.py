@@ -114,6 +114,21 @@ class NotesRouteTests(_JournalCase):
         self.assertEqual(r.headers.get("Cache-Control"), "no-store")
         self.assertEqual(r.headers.get("X-Content-Type-Options"), "nosniff")
 
+    def test_notes_saved_with_windows_line_endings_reach_the_phone_with_newlines(self):
+        # Notepad saves "\r\n" (and an old Mac editor a lone "\r"): the phone
+        # gets the same text as from any other editor.
+        for eol in (b"\r\n", b"\r"):
+            with self.subTest(eol=eol):
+                (self.journal / "ann-lee-notes.md").write_bytes(
+                    b"# Ann's notes" + eol + b"The miller owes us." + eol)
+                self.assertEqual(self.text("Ann Lee"), "# Ann's notes\nThe miller owes us.\n")
+
+    def test_a_utf8_byte_order_mark_is_not_served(self):
+        # Some editors start a UTF-8 file with one; on the phone it would keep
+        # the first line from showing as a heading.
+        (self.journal / "ann-lee-notes.md").write_bytes(b"\xef\xbb\xbf# Ann's notes\n")
+        self.assertEqual(self.text("Ann Lee"), "# Ann's notes\n")
+
     def test_a_stray_byte_that_is_not_utf8_does_not_break_the_tab(self):
         (self.journal / "ann-lee-notes.md").write_bytes(b"# Notes\nPaid 2 sp \xa0to the ferryman.\n")
         self.assertIn("to the ferryman.", self.text("Ann Lee"))
@@ -139,7 +154,7 @@ class NotesRouteTests(_JournalCase):
                             # Kiran (किरण) ask for Karan (करण).
                             ("किरण-notes.md", "किरण"), ("สมศักดิ์-notes.md", "สมศักดิ์")):
             with self.subTest(name=name):
-                (self.journal / fname).write_text(f"# {name}\n", encoding="utf-8")
+                (self.journal / fname).write_text(f"# {name}\n", encoding="utf-8", newline="\n")
                 self.assertEqual(self.text(name), f"# {name}\n")
 
 
@@ -147,7 +162,7 @@ class NotesRouteTests(_JournalCase):
         _need_unicode_file_names(self)
         for fname in ("किरण दास-notes.md", "किरण-दास-notes.md", "किरण_दास-notes.md"):
             with self.subTest(fname=fname):
-                (self.journal / fname).write_text(f"# {fname}\n", encoding="utf-8")
+                (self.journal / fname).write_text(f"# {fname}\n", encoding="utf-8", newline="\n")
                 self.assertEqual(self.text("किरण दास"), f"# {fname}\n")
                 (self.journal / fname).unlink()
 
@@ -155,8 +170,8 @@ class NotesRouteTests(_JournalCase):
         # Dropping the ë once made "Zoë Hart" ask for "Zo Hart": another
         # character's notes.
         _need_unicode_file_names(self)
-        (self.journal / "Zo Hart-notes.md").write_text("# Zo's notes\n", encoding="utf-8")
-        (self.journal / "zoë-hart-notes.md").write_text("# Zoë's notes\n", encoding="utf-8")
+        (self.journal / "Zo Hart-notes.md").write_text("# Zo's notes\n", encoding="utf-8", newline="\n")
+        (self.journal / "zoë-hart-notes.md").write_text("# Zoë's notes\n", encoding="utf-8", newline="\n")
         self.assertEqual(self.text("Zoë Hart"), "# Zoë's notes\n")
 
     def test_another_web_page_cannot_read_notes(self):
@@ -433,6 +448,30 @@ class HiddenPartTests(_JournalCase):
         self.assertIn("Met the ferryman.", out)
         self.assertIn("Paid 2 sp.", out)
 
+    def test_a_comment_across_windows_lines_is_stripped(self):
+        (self.journal / "ann-lee-notes.md").write_bytes(
+            b"Met the ferryman.\r\n%%\r\nHe is the smuggler.\r\n%%\r\nPaid 2 sp. %%Ambush\r\nat the ford.%%\r\n")
+        self.assertEqual(self.text("Ann Lee"), "Met the ferryman.\n\nPaid 2 sp. \n")
+
+    SAVED = "Met the ferryman. %%The secret: he is the smuggler.%%\r\nPaid 2 sp.\r\n"
+
+    def test_notes_saved_as_utf16_or_utf32_are_decoded_by_their_bom(self):
+        # Notepad's "Unicode" is UTF-16 with a byte order mark. Read as UTF-8,
+        # its "%%" was "%\0%\0": nothing was hidden, and the secret reached
+        # the phone between NULs.
+        for codec in ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"):
+            with self.subTest(codec=codec):
+                (self.journal / "ann-lee-notes.md").write_bytes(("﻿" + self.SAVED).encode(codec))
+                self.assertEqual(self.text("Ann Lee"), "Met the ferryman. \nPaid 2 sp.\n")
+
+    def test_utf16_without_a_bom_is_refused_never_served(self):
+        # Without a mark there's no telling how to read it, and read as UTF-8
+        # nothing in it is hidden: fail closed.
+        (self.journal / "ann-lee-notes.md").write_bytes(self.SAVED.encode("utf-16-le"))
+        r = self.notes("Ann Lee")
+        self.assertEqual((r.status_code, r.get_data(as_text=True)), (500, "Unsupported encoding"))
+        self.assertNotIn("secret", r.get_data(as_text=True).replace("\0", ""))
+
     def test_an_unclosed_comment_hides_the_rest_of_the_file(self):
         out = self.served("Met the ferryman. %%He is the smuggler.\n\nAmbush at the ford.\n")
         self.assertIn("Met the ferryman.", out)
@@ -462,12 +501,14 @@ class RenameTests(_JournalCase):
 
     def setUp(self):
         super().setUp()
-        (self.camp / "state.md").write_text("# State\nParty: Mira Vale\n", encoding="utf-8")
+        # Fixtures are written with "\n" on every OS (text mode would write
+        # "\r\n" on Windows), so the text compared below is the same there.
+        (self.camp / "state.md").write_text("# State\nParty: Mira Vale\n", encoding="utf-8", newline="\n")
         (self.camp / "characters").mkdir()
-        (self.camp / "characters" / "mira_vale.md").write_text("# Mira Vale\n", encoding="utf-8")
+        (self.camp / "characters" / "mira_vale.md").write_text("# Mira Vale\n", encoding="utf-8", newline="\n")
         # Named as the DM is told to: the hyphen slug.
         (self.journal / "mira-vale-notes.md").write_text("# Mira Vale — notes\nThe miller owes us.\n",
-                                                         encoding="utf-8")
+                                                         encoding="utf-8", newline="\n")
 
     def rename(self, *extra, new="Ann Lee"):
         out = subprocess.run(
@@ -543,7 +584,7 @@ class RenameTests(_JournalCase):
                       (self.journal / "mira-vale-notes.md").read_text(encoding="utf-8"))
 
     def test_notes_already_kept_under_the_new_name_are_never_overwritten(self):
-        (self.journal / "ann-lee-notes.md").write_text("# Ann's own notes\n", encoding="utf-8")
+        (self.journal / "ann-lee-notes.md").write_text("# Ann's own notes\n", encoding="utf-8", newline="\n")
         out = self.rename("--yes")
         self.assertIn("journal/ann-lee-notes.md already exists", out)
         self.assertEqual(self.text("Ann Lee"), "# Ann's own notes\n")

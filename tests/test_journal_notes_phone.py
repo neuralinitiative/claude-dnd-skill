@@ -58,7 +58,9 @@ class _Chrome:
     def __init__(self) -> None:
         import fcntl
 
-        self._profile = tempfile.TemporaryDirectory()
+        # A Chrome helper still exiting can leave a file in the profile: that
+        # must not fail the run (3.10+).
+        self._profile = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         to_chrome_r, self._to_chrome = os.pipe()
         self._from_chrome, from_chrome_w = os.pipe()
 
@@ -151,13 +153,26 @@ class _Chrome:
             time.sleep(0.05)
 
     def close(self) -> None:
+        # Ask Chrome to quit and wait until it has. Killing the main process at
+        # once left its helpers writing into the profile while it was deleted
+        # ("Directory not empty"). Browser.close goes to the browser, not the
+        # page's session; closing the pipe after it tells Chrome to quit too.
+        # Kill only if it doesn't go.
+        self._session = None
+        try:
+            self._call("Browser.close", timeout=5)
+        except Exception:
+            pass                          # it may close the pipe before it answers
         for fd in (self._to_chrome, self._from_chrome):
             try:
                 os.close(fd)
             except OSError:
                 pass
-        self._proc.kill()
-        self._proc.wait(timeout=10)
+        try:
+            self._proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self._proc.kill()
+            self._proc.wait(timeout=10)
         self._profile.cleanup()
 
 

@@ -20,6 +20,7 @@ Endpoints:
     GET  /srd-lookup           → look up a spell/item/feature/condition by name
 """
 
+import codecs
 import errno
 import hmac
 import json
@@ -2609,6 +2610,29 @@ def _read_journal_file(camp_dir: str, names: list):
     return None
 
 
+# A byte order mark says how the file is encoded, and is not served. UTF-32
+# LE comes before UTF-16 LE: its mark starts with the same two bytes.
+_JOURNAL_BOMS = ((codecs.BOM_UTF8, "utf-8-sig"),
+                 (codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+                 (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"))
+
+
+def _decode_journal(raw: bytes):
+    """The text of a journal file: decoded by its byte order mark if it has
+    one (Notepad's "Unicode" is UTF-16), else as UTF-8.
+
+    None for a file without a mark that holds a NUL byte, most likely UTF-16
+    or UTF-32 saved without one. Read as UTF-8 its "%%" would be "%\\0%\\0",
+    so nothing in it would be hidden: it is refused, never guessed at.
+    """
+    for bom, encoding in _JOURNAL_BOMS:
+        if raw.startswith(bom):
+            return raw.decode(encoding, errors="replace")
+    if b"\0" in raw:
+        return None
+    return raw.decode("utf-8", errors="replace")
+
+
 def _serve_journal_file(names: list, missing: str):
     """Serve one fixed file from the active campaign's journal/ folder.
 
@@ -2617,13 +2641,14 @@ def _serve_journal_file(names: list, missing: str):
     is reachable from it. `names` are bare file names the route builds, tried
     in order; the first regular file found is returned as text/markdown with
     its hidden parts (%% … %%) stripped, so they never leave the machine.
+    Its line endings reach the phone as "\\n", whichever it was saved with.
 
     - A name with a path separator or a leading dot is refused.
     - No link is followed, neither journal/ nor the file: a link would
       publish a file kept outside the folder.
 
     Returns (`missing`, 404) when none of the names exists, and a 500 when
-    one exists but can't be read.
+    one exists but can't be read or decoded reliably.
     """
     camp = _active_campaign()
     if not camp:
@@ -2635,7 +2660,13 @@ def _serve_journal_file(names: list, missing: str):
         return "Read error", 500
     if raw is None:
         return missing, 404
-    body = _strip_hidden(raw.decode("utf-8", errors="replace"))
+    text = _decode_journal(raw)
+    if text is None:
+        return "Unsupported encoding", 500
+    # Line endings first ("\r\n" from Notepad, a lone "\r" from an old Mac
+    # editor), so the hidden parts are cut from the same text either way.
+    text = re.sub(r"\r\n?", "\n", text)
+    body = _strip_hidden(text)
     resp = Response(body, mimetype="text/markdown")   # Flask adds charset=utf-8
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["X-Content-Type-Options"] = "nosniff"
