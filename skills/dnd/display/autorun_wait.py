@@ -30,6 +30,15 @@ os.makedirs(RT, exist_ok=True)
 
 QFILE = os.path.join(RT, ".input_queue")
 SESSION_FILE = os.path.join(RT, ".autorun-session")
+TOKEN_FILE = os.path.join(RT, ".token")
+
+
+def _read_token() -> str:
+    """The LAN token, or "" in localhost mode, which writes no .token and checks none."""
+    try:
+        return open(TOKEN_FILE, encoding="utf-8").read().strip()
+    except FileNotFoundError:
+        return ""
 
 # Invalidate any previous wait loop by writing a new session id (python write — TCC-ok)
 my_session = secrets.token_hex(8)
@@ -82,7 +91,7 @@ if content:
     try:
         scheme_file = os.path.join(DISPLAY_DIR, ".scheme")
         scheme = open(scheme_file, encoding="utf-8").read().strip() if os.path.exists(scheme_file) else "http"
-        token = open(os.path.join(RT, ".token"), encoding="utf-8").read().strip()
+        token = _read_token()
         ctx = None
         if scheme == "https":
             ctx = ssl.create_default_context()
@@ -90,7 +99,7 @@ if content:
             ctx.verify_mode = ssl.CERT_NONE
         req = urllib.request.Request(f"{scheme}://localhost:5001/queue/consumed",
                                      data=b"", method="POST",
-                                     headers={"X-DND-Token": token})
+                                     headers={"X-DND-Token": token} if token else {})
         urllib.request.urlopen(req, timeout=1, context=ctx)
     except Exception:
         pass

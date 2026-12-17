@@ -5754,11 +5754,14 @@ function openSheet(name) {
   // Combat stats strip
   const hp = p.hp || {};
   const hd = p.hit_dice || {};
+  // A bare number is feet (30 → "30 ft"); a speed with its own unit
+  // ("9 m", "30 ft, fly 60 ft") is shown as written.
+  const speed = p.speed == null ? '' : String(p.speed).trim();
   const stripData = [
     ['HP',       hp.current != null ? `${hp.current}/${hp.max}` : '—'],
     ['AC',       p.ac       ?? '—'],
     ['Init',     p.initiative ?? '—'],
-    ['Speed',    p.speed    != null ? p.speed + ' ft' : '—'],
+    ['Speed',    speed === '' ? '—' : /^\d+(\.\d+)?$/.test(speed) ? speed + ' ft' : speed],
     ['Hit Dice', hd.die     ? `${hd.remaining ?? '?'}/${hd.max ?? '?'} ${hd.die}` : '—'],
   ];
   if (hp.temp) stripData.splice(1, 0, ['Temp HP', '+' + hp.temp]);
@@ -6189,6 +6192,22 @@ setInterval(() => {
   });
 }, 1000);
 
+// ── Drop removed cards (push_stats.py --remove-player) ───────────────────────
+// updateStats() merges incoming cards by name and never forgets one, so a card
+// the server removed is dropped here: from the cache, the sidebar, and anything
+// on screen that still points at it (the input tab, an open sheet).
+function _dropPlayerCards(names) {
+  const sidebar = document.getElementById('sidebar');
+  (names || []).forEach(name => {
+    delete _playerData[name];
+    delete _prevHp[name];
+    const card = sidebar && sidebar.querySelector(`.sb-player[data-player-name="${CSS.escape(name)}"]`);
+    if (card) card.remove();
+    if (_selectedChar === name) _selectedChar = 'Everybody';
+    if (_openSheetName === name) closeSheet();
+  });
+}
+
 // ── Stats update ─────────────────────────────────────────────────────────────
 
 function updateStats(stats) {
@@ -6489,11 +6508,24 @@ const _speedSteps = [
 ];
 let _speedIdx = 0;
 const _speedLabel = document.getElementById('speed-label');
-document.getElementById('speed-row').addEventListener('click', () => {
-  _speedIdx = (_speedIdx + 1) % _speedSteps.length;
+// Remembered per browser as the step's label in localStorage["dnd-type-speed"],
+// and restored here, at script load, so the first narration after a reload
+// already types at the chosen speed (the replay renders without the
+// typewriter). Storage access can throw (blocked site data); a failure here
+// only loses the memory, never the control.
+function _applySpeedStep() {
   const step = _speedSteps[_speedIdx];
   charDelay = step.ms;
   _speedLabel.textContent = step.label;
+}
+try {
+  const saved = _speedSteps.findIndex(s => s.label === localStorage.getItem('dnd-type-speed'));
+  if (saved >= 0) { _speedIdx = saved; _applySpeedStep(); }
+} catch (_) {}
+document.getElementById('speed-row').addEventListener('click', () => {
+  _speedIdx = (_speedIdx + 1) % _speedSteps.length;
+  _applySpeedStep();
+  try { localStorage.setItem('dnd-type-speed', _speedSteps[_speedIdx].label); } catch (_) {}
 });
 
 // ═══════════════════════════════════════════════════════════════════
@@ -7590,7 +7622,12 @@ const WEATHER_ICONS = {
 
 function updateWorldClock(wt) {
   if (!wt) return;
-  const timeKey    = (wt.time || '').toLowerCase();
+  // A descriptive time ("dawn, ~6am", "early evening") keys on its first word
+  // that names a time of day. "late" alone is night, but "late afternoon" is
+  // still the afternoon, so it counts only when no other word matches.
+  const timeWords  = (wt.time || '').toLowerCase().split(/[^a-z]+/);
+  const isTimeWord = w => w !== 'late' && Object.prototype.hasOwnProperty.call(TIME_ICONS, w);
+  const timeKey    = timeWords.find(isTimeWord) || (timeWords.includes('late') ? 'late' : '');
   const weatherKey = Object.keys(WEATHER_ICONS).find(k => (wt.weather||'').toLowerCase().includes(k)) || '';
 
   const timeIcon    = TIME_ICONS[timeKey]    || '☀';
@@ -7701,10 +7738,14 @@ function connect() {
       _updateDicePendingBadge(payload.dice_pending);
     }
 
+    if (payload.players_removed) {
+      _dropPlayerCards(payload.players_removed);
+    }
     if (payload.stats) {
       updateStats(payload.stats);
-      if (payload.stats.players && payload.stats.players.length > 0) {
-        _sidebarBtn.classList.add('visible');
+      // After a removal the list may be empty; the tabs must still drop the name.
+      if (payload.stats.players && (payload.stats.players.length > 0 || payload.players_removed)) {
+        _sidebarBtn.classList.toggle('visible', payload.stats.players.length > 0);
         _buildCharTabs(payload.stats.players);
         _modeSwitcherCachePlayers(payload.stats.players);
       }
