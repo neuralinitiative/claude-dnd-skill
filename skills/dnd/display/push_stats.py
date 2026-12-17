@@ -8,6 +8,9 @@ Usage:
     # Full stats push (on campaign load — read from character sheet):
     python3 push_stats.py --json '{"players":[{"name":"Flerb","race":"Tiefling",...}]}'
 
+    # Remove one card (a companion who left, a card under a wrong name); repeatable:
+    python3 push_stats.py --remove-player "Flerb"
+
     # Quick HP update (damage / healing):
     python3 push_stats.py --player Flerb --hp 7 12         # current max
 
@@ -179,6 +182,9 @@ def main() -> None:
                         help="Clear the turn order (combat ended)")
     parser.add_argument("--replace-players", action="store_true",
                         help="Replace the entire player list (use on /dnd load to clear stale characters)")
+    parser.add_argument("--remove-player", metavar="NAME", action="append",
+                        help="Remove one card by name, leaving every other card as it is. The exact "
+                             "name wins; otherwise case and stray spaces are ignored. Repeatable.")
     parser.add_argument("--clear", action="store_true",
                         help="Clear all text and stats on the display (token-aware; safe in LAN mode)")
     parser.add_argument("--world-time", metavar="JSON",
@@ -334,6 +340,10 @@ def main() -> None:
     # ── Replace-players flag ───────────────────────────────────────────────────
     if args.replace_players:
         payload["replace_players"] = True
+
+    # ── Remove named cards (every other card stays) ────────────────────────────
+    if args.remove_player:
+        payload["remove_players"] = args.remove_player
 
     # ── World time ─────────────────────────────────────────────────────────────
     if args.world_time:

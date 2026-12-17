@@ -6174,6 +6174,22 @@ setInterval(() => {
   });
 }, 1000);
 
+// ── Drop removed cards (push_stats.py --remove-player) ───────────────────────
+// updateStats() merges incoming cards by name and never forgets one, so a card
+// the server removed is dropped here: from the cache, the sidebar, and anything
+// on screen that still points at it (the input tab, an open sheet).
+function _dropPlayerCards(names) {
+  const sidebar = document.getElementById('sidebar');
+  (names || []).forEach(name => {
+    delete _playerData[name];
+    delete _prevHp[name];
+    const card = sidebar && sidebar.querySelector(`.sb-player[data-player-name="${CSS.escape(name)}"]`);
+    if (card) card.remove();
+    if (_selectedChar === name) _selectedChar = 'Everybody';
+    if (_openSheetName === name) closeSheet();
+  });
+}
+
 // ── Stats update ─────────────────────────────────────────────────────────────
 
 function updateStats(stats) {
@@ -7704,10 +7720,14 @@ function connect() {
       _updateDicePendingBadge(payload.dice_pending);
     }
 
+    if (payload.players_removed) {
+      _dropPlayerCards(payload.players_removed);
+    }
     if (payload.stats) {
       updateStats(payload.stats);
-      if (payload.stats.players && payload.stats.players.length > 0) {
-        _sidebarBtn.classList.add('visible');
+      // After a removal the list may be empty; the tabs must still drop the name.
+      if (payload.stats.players && (payload.stats.players.length > 0 || payload.players_removed)) {
+        _sidebarBtn.classList.toggle('visible', payload.stats.players.length > 0);
         _buildCharTabs(payload.stats.players);
         _modeSwitcherCachePlayers(payload.stats.players);
       }

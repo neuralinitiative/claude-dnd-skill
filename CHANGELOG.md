@@ -15,6 +15,12 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   only in the open page, so every reload or Chromecast restart went back to Normal mid-session. Each browser now
   keeps its choice in `localStorage["dnd-type-speed"]`, like the theme and text size, and restores it when the
   page loads, so the first narration after a reload already types at that speed.
+- **Remove one card from the display.** `push_stats.py --remove-player "<Name>"` (repeatable) drops that
+  party or companion card and leaves the others. The exact name wins; otherwise case and stray spaces
+  are ignored. Cards merge by name, so a companion who left,
+  or a card pushed under a wrong name, stayed for the whole session; the only ways out were
+  `--replace-players` or `--clear`, which drop every card. Open displays drop the card at once, without a
+  reload. `companion leave` now removes the companion's card.
 
 ### Fixed
 - **The Gemini API key no longer travels in the request URL.** `tts.py` called

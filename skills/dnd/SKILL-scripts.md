@@ -250,6 +250,11 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --turn-clear
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --world-time \
   '{"date":"19 Ashveil 1312 AR","day_name":"Moonday","time":"morning","season":"Long Hollow","weather":"calm"}'
 
+# Remove one card (a companion who left, a card pushed under a wrong name). Every other card
+# stays. The exact name wins, otherwise case and stray spaces are ignored; repeat the flag for several cards.
+# Use it instead of `--replace-players` mid-session, which drops every card:
+python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --remove-player "Flerb"
+
 # Clear display (use push_stats.py, NOT curl — raw curl lacks the auth token in LAN mode):
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --clear
 
