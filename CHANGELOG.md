@@ -58,6 +58,17 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   campaign's own sheet. The sheet modal added " ft" to every speed; it now adds it only to a bare number. Since more
   sheets now reach the phone, character creation says that the player sees the file, and that secrets about a PC
   belong in `state.md → ## DM Notes`.
+- **The newest narration block had no play button, and a flush could delete its last paragraph.** The
+  typewriter finalised a block (badge and speaker button) from an idle timer armed when a chunk arrived, so
+  a narration that took longer than 3.6 seconds to type got its button only when the next message came; one
+  followed by an NPC, player or dice block never got it, and neither did any block at Instant type speed.
+  Auto Narrate skipped all of these. The timer is now armed again when typing finishes, at Instant speed
+  too, and a block that is closed by the next block is finalised first. A hidden tab renders narration at
+  once (keeping an open italic or bold span) and scrolls it into view, as Instant speed now does too.
+  Finalising also removed the typewriter's cursor element, which is the block's last paragraph, so a body
+  without a final newline lost its last line; now only an empty last paragraph is dropped, also when the
+  next block closes the narration. Since a narration and the NPC line after it are now both finished at
+  once, a block whose audio arrives after another block has started no longer plays over it.
 
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 

@@ -71,7 +71,7 @@ If verification fails, check the **Troubleshooting** table at the bottom.
 
 Once the key is configured and the display companion is running:
 
-- A small speaker icon appears at the bottom-right of every narrator (`.dm-block`) and NPC (`.npc-block`) block. Click to play. Click again to stop.
+- A small speaker icon appears at the bottom-right of every narrator (`.dm-block`) and NPC (`.npc-block`) block once it has finished typing, including the newest one, without waiting for the next message. Click to play. Click again to stop.
 - A **Voices** dropdown next to it lets you switch narrator voice. The selection persists per-campaign in `state.md → ## Session Flags → tts_voice: <name>`.
 - The **Auto Narrate** row in the top-right audio controls is per-browser — toggle it on for your TV cast, off on your player phones. Setting is saved in `localStorage`.
 
