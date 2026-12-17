@@ -167,16 +167,21 @@ _rate_buckets: dict[str, list] = {}
 _rate_lock = threading.Lock()
 _RATE_WINDOW = 60    # seconds
 _RATE_MAX    = 20    # requests per window per IP
+# Phone rolls a device may queue per window, in a bucket of their own so that
+# rolling never refuses the player's next move.
+_ROLL_RATE_MAX = 30
+_roll_rate_buckets: dict = {}
 
 
-def _rate_ok(ip: str) -> bool:
+def _rate_ok(ip: str, buckets: Optional[dict] = None, limit: int = _RATE_MAX) -> bool:
+    buckets = _rate_buckets if buckets is None else buckets
     now = _time.time()
     with _rate_lock:
-        bucket = [t for t in _rate_buckets.get(ip, []) if now - t < _RATE_WINDOW]
-        if len(bucket) >= _RATE_MAX:
+        bucket = [t for t in buckets.get(ip, []) if now - t < _RATE_WINDOW]
+        if len(bucket) >= limit:
             return False
         bucket.append(now)
-        _rate_buckets[ip] = bucket
+        buckets[ip] = bucket
     return True
 
 
@@ -387,23 +392,82 @@ def _queue_append(content: str) -> None:
 
     Appending rather than overwriting keeps every entry that lands before the
     DM drains the file: a phone roll and a typed action, or two fired actions.
-    The lock keeps two requests from writing at once and fusing their lines.
+    The DM's loop takes the file as soon as it exists, so it never exists
+    without its lines: a new queue is written aside and moved into place, and
+    an existing one gets the lines in a single append. The lock keeps two
+    requests from writing at once and fusing their lines.
     """
-    with _queue_file_lock, open(QUEUE_FILE, "a", encoding="utf-8") as f:
-        f.seek(0, os.SEEK_END)
-        f.write(("\n" if f.tell() else "") + content)
+    data = content.encode("utf-8")
+    with _queue_file_lock:
+        try:
+            fd = os.open(QUEUE_FILE, os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0))
+        except FileNotFoundError:
+            fresh = QUEUE_FILE + ".new"
+            with open(fresh, "wb") as f:
+                f.write(data)
+            os.replace(fresh, QUEUE_FILE)
+            return
+        try:
+            os.write(fd, (b"\n" if os.fstat(fd).st_size else b"") + data)
+        finally:
+            os.close(fd)
 
 
-def _mark_queued(names: list) -> list:
-    """Add names to the display's "Queued" indicator and return the full list.
+# Rolls players made on their phones unasked, waiting for the next action, as
+# (character, queue line, time) in the order they came. Under autorun a roll
+# alone doesn't start a DM turn: a player often rolls first and then types what
+# it was for, or rolls just to see. The next action write takes them all, so
+# they reach the DM with it. Each character keeps their newest
+# _MAX_HELD_ROLLS, and a roll older than _HELD_ROLL_SECS is stale by then and
+# dropped. Without autorun nothing would send them, so rolls are queued at
+# once; autorun counts as in use for _AUTORUN_IN_USE_SECS after the wait last
+# reported to the display (push_stats.py --autorun-waiting).
+_held_rolls: list = []
+_held_rolls_lock = threading.Lock()
+_MAX_HELD_ROLLS = 5
+_HELD_ROLL_SECS = 10 * 60
+_autorun_seen_at: Optional[float] = None
+_AUTORUN_IN_USE_SECS = 15 * 60
 
-    The queue file is appended to, so names already waiting in it stay listed.
+
+def _autorun_in_use() -> bool:
+    return _autorun_seen_at is not None and _time.time() - _autorun_seen_at < _AUTORUN_IN_USE_SECS
+
+
+def _hold_roll(name: str, line: str) -> None:
+    """Keep an unasked roll for the next action; past the cap, drop that character's oldest."""
+    with _held_rolls_lock:
+        mine = [i for i, (who, _, _) in enumerate(_held_rolls) if who == name]
+        if len(mine) >= _MAX_HELD_ROLLS:
+            del _held_rolls[mine[0]]
+        _held_rolls.append((name, line, _time.time()))
+
+
+def _queue_with_held_rolls(lines: list) -> None:
+    """Append lines (an action write, or a requested roll) to the queue after
+    every held roll, so the DM reads "Stealth 17" before "I sneak past the
+    guard", in the order things happened.
+
+    The held rolls are dropped only once the write succeeds: a failed write
+    raises and keeps them for the next one. A roll whose roller has left the
+    party since is dropped: the wrapper would reject the whole queue for it.
     """
-    with _queue_status_lock:
-        for name in names:
-            if name not in _queue_status:
-                _queue_status.append(name)
-        return list(_queue_status)
+    known = _party()
+    with _held_rolls_lock:
+        _queue_append("\n".join(_fresh_held_lines(known) + lines))
+        _held_rolls.clear()
+
+
+def _party() -> set:
+    with _stats_lock:
+        return {p["name"] for p in _current_stats.get("players", [])}
+
+
+def _fresh_held_lines(known: set) -> list:
+    """The held rolls still worth sending, oldest first. Call with _held_rolls_lock held."""
+    now = _time.time()
+    return [line for who, line, at in _held_rolls
+            if now - at < _HELD_ROLL_SECS and _char_ok(who, known)]
 
 
 def _check_auto_trigger() -> None:
@@ -424,15 +488,18 @@ def _check_auto_trigger() -> None:
             return
         char_names = list(_staged.keys())
         lines      = [f'[{c}]: {e["text"]}' for c, e in _staged.items()]
-        content    = "\n".join(lines)
         _staged.clear()
 
     try:
-        _queue_append(content)
+        _queue_with_held_rolls(lines)
     except Exception:
         char_names = []
 
-    _broadcast({"staged_inputs": {}, "queue_status": _mark_queued(char_names)})
+    if char_names:
+        with _queue_status_lock:
+            _queue_status.clear()
+            _queue_status.extend(char_names)
+    _broadcast({"staged_inputs": {}, "queue_status": list(char_names)})
 
 
 def _token_ok() -> bool:
@@ -1222,6 +1289,11 @@ _dice_pending_lock = threading.Lock()
 # poll that lands after the last roll still gets every value. Oldest dropped first.
 _dice_done: dict = {}
 _DICE_DONE_KEEP = 50
+# "any" requests --wait can't track, by id → {"at": issue time, "rolled":
+# characters who answered}. A roll for one, while it is open, is one the DM
+# asked for and is queued so it wakes the DM: one per character.
+_dice_any_open: dict = {}
+_DICE_ANY_OPEN_SECS = 300
 
 
 def _dice_pending_snapshot() -> list:
@@ -1754,6 +1826,8 @@ def stats():
 
     # autorun_waiting / autorun_cycle — display-only signals, not stored in stats
     if "autorun_waiting" in data:
+        global _autorun_seen_at
+        _autorun_seen_at = _time.time()   # autorun is in use: hold phone rolls
         if not data["autorun_waiting"]:
             # Turn resolved — clear stored cycle so reconnecting clients don't see stale pie
             global _autorun_cycle
@@ -2118,6 +2192,11 @@ def clear():
         _text_log.clear()
     with _stats_lock:
         _current_stats = {}
+    # A phone roll or an "any" request from before the clear isn't for this game.
+    with _held_rolls_lock:
+        _held_rolls.clear()
+    with _dice_pending_lock:
+        _dice_any_open.clear()
     _scene_buffer = []
     for path in (LOG_FILE, STATS_FILE):
         try:
@@ -2214,8 +2293,9 @@ def player_dice():
     Rolls server-side (secrets.randbelow → uniform, non-spoofable), broadcasts
     a dice-typed entry on the feed, and returns the result so the phone can
     finish its slot-machine animation on the real value. A roll that answers
-    no pending /dice-request is also queued for the DM's turn loop as
-    `[<Character>] (roll): <text>`.
+    no pending /dice-request also reaches the DM's turn loop as
+    `[<Character>] (roll): <text>` with the next action, or at once as
+    `(requested roll)` when it answers an open "any" request.
     """
     if not _token_ok():
         return "Forbidden", 403
@@ -2225,10 +2305,15 @@ def player_dice():
     spec      = str(data.get("spec", "1d20")).strip().lower()
     modifier  = int(data.get("modifier", 0) or 0)
     adv       = str(data.get("advantage", "normal")).strip().lower()
-    label     = re.sub(r"[`\\$]", "", str(data.get("label", ""))[:60])
-    # No line breaks: the roll text can go into the DM's queue, one entry per line.
-    label     = re.sub(r"[\x00-\x1f\x7f]+", " ", label).strip()
+    # The roll text can go into the DM's input (the queue, or a --dice-request
+    # --wait), so the label is cleaned exactly like a typed action's text.
+    label     = _sanitize_input(str(data.get("label", ""))[:60])
     req_id    = str(data.get("request_id", "")).strip()[:24]
+    # The phone's name field is free text: use the party's spelling, matched in
+    # any case as a request roll is, so the roll reads and queues under it.
+    with _stats_lock:
+        known = {p["name"] for p in _current_stats.get("players", [])}
+    character = next((k for k in known if k.lower() == character.lower()), character)
 
     m = re.fullmatch(r"(\d{1,2})d(\d{1,3})", spec)
     if not m:
@@ -2297,8 +2382,12 @@ def player_dice():
     # character name — drop them from the request's expected-rollers set and
     # keep the roll for the DM's GET /dice-request/<id>.
     pending_changed = False
+    finished = any_open = requested = False
     if req_id:
         with _dice_pending_lock:
+            finished = req_id in _dice_done
+            issued = _dice_any_open.get(req_id)
+            any_open = issued is not None and _time.time() - issued["at"] < _DICE_ANY_OPEN_SECS
             entry = _dice_pending.get(req_id)
             if entry is not None:
                 ci = character.lower()
@@ -2307,6 +2396,8 @@ def player_dice():
                     entry["chars"].discard(matched)
                     entry["results"].append(result)
                     pending_changed = True
+                    if issued is not None:   # "Aldric,any": his roll fills his part only
+                        issued["rolled"].add(ci)
                     if not entry["chars"]:
                         _dice_pending.pop(req_id, None)
                         _dice_done[req_id] = entry["results"]
@@ -2316,20 +2407,40 @@ def player_dice():
         _broadcast({"dice_pending": _dice_pending_snapshot()})
 
     # A roll that answered a pending request already reaches the DM through
-    # the request's wait; only an unprompted roll goes to the DM's queue.
-    # The queued line goes into the DM's input, so it passes the checks a typed
-    # action passes. The roll is already rolled and on the feed, so a failed
-    # queue write must not turn it into an error on the phone.
-    with _stats_lock:
-        known = {p["name"] for p in _current_stats.get("players", [])}
-    if (not pending_changed and _char_ok(character, known)
-            and _device_ok(request.headers.get("X-DND-Device", ""), request.remote_addr) == "approved"):
-        try:
-            _queue_append(f"[{character}] (roll): {text}")
-        except OSError as e:
-            print(f"[dice] could not queue the roll for the DM: {e}", file=sys.stderr)
+    # the request's wait, and one for a finished request already did. One for
+    # an open "any" request (where --wait returns at once) is one the DM asked
+    # for: it is queued at once as "(requested roll)", which wakes the autorun
+    # wait; the "any" part of "Aldric,any" stays open after Aldric's roll
+    # finishes the named part, until it times out or is cancelled (a --wait
+    # timeout cancels the whole request, "any" part too). A second roll for
+    # it, or any other roll, is a free one: held for the next action under
+    # autorun, queued at once without it.
+    # It goes into the DM's input, so it passes the checks a typed action
+    # passes (the name too, or the wrapper drops the queue), and it is one
+    # party member's, never "Everybody": with no party pushed yet, nothing is
+    # queued. A device queues at most _ROLL_RATE_MAX rolls a minute.
+    # The roll is already on the feed, so a failed queue write must not turn
+    # it into an error on the phone.
+    member = bool(known) and _char_ok(character, known) and character != "Everybody"
+    wanted = not pending_changed and (any_open or not finished) and member
+    if (wanted and _device_ok(request.headers.get("X-DND-Device", ""), request.remote_addr) == "approved"
+            and _rate_ok(request.remote_addr or "?", _roll_rate_buckets, _ROLL_RATE_MAX)):
+        if any_open:
+            # One requested roll per character, counted only now that it is
+            # queued; a second one is a free roll.
+            with _dice_pending_lock:
+                requested = character.lower() not in issued["rolled"]
+                issued["rolled"].add(character.lower())
+        if not requested and _autorun_in_use():
+            _hold_roll(character, f"[{character}] (roll): {text}")
         else:
-            _broadcast({"queue_status": _mark_queued([character])})
+            try:
+                if requested:   # held rolls first, as with an action, so the order holds
+                    _queue_with_held_rolls([f"[{character}] (requested roll): {text}"])
+                else:
+                    _queue_append(f"[{character}] (roll): {text}")
+            except OSError as e:
+                print(f"[dice] could not queue the roll for the DM: {e}", file=sys.stderr)
 
     return jsonify(dict(result, request_id=req_id or None)), 200
 
@@ -2378,6 +2489,11 @@ def dice_request():
 
     # Only register pending entries for explicit named targets. "any" is fire-and-forget.
     trackable = [c for c in chars if c.lower() != "any"]
+    if len(trackable) < len(chars):
+        with _dice_pending_lock:
+            _dice_any_open[request_id] = {"at": _time.time(), "rolled": set()}
+            while len(_dice_any_open) > _DICE_DONE_KEEP:
+                _dice_any_open.pop(next(iter(_dice_any_open)))
     if trackable:
         with _dice_pending_lock:
             _dice_pending[request_id] = {
@@ -2447,6 +2563,7 @@ def dice_request_cancel(request_id):
         return "Forbidden", 403
     with _dice_pending_lock:
         entry = _dice_pending.pop(request_id, None)
+        _dice_any_open.pop(request_id, None)
         results = list(entry["results"] if entry else _dice_done.get(request_id, []))
     _broadcast({"dice_pending": _dice_pending_snapshot(), "dice_request_cancelled": request_id})
     return jsonify({"results": results}), 200
@@ -2718,18 +2835,28 @@ def submit_now():
     """
     if not _token_ok():
         return "Forbidden", 403
-    try:
-        content = open(QUEUE_FILE, encoding="utf-8").read()
-        os.unlink(QUEUE_FILE)
-    except FileNotFoundError:
-        return "No queue", 204
-    except Exception:
-        return "Error", 500
-    try:
-        with open(TRIGGER_FILE, "w", encoding="utf-8") as f:
-            f.write(content)
-    except Exception:
-        return "Error", 500
+    known = _party()
+    # Held phone rolls go first, as with an action write, and are dropped only
+    # once the trigger is written. No append lands between the read and the
+    # unlink.
+    with _held_rolls_lock, _queue_file_lock:
+        held = _fresh_held_lines(known)
+        try:
+            queued = open(QUEUE_FILE, encoding="utf-8").read()
+            os.unlink(QUEUE_FILE)
+        except FileNotFoundError:
+            queued = ""
+        except Exception:
+            return "Error", 500
+        content = "\n".join(held + ([queued] if queued.strip() else []))
+        if not content:
+            return "No queue", 204
+        try:
+            with open(TRIGGER_FILE, "w", encoding="utf-8") as f:
+                f.write(content)
+        except Exception:
+            return "Error", 500
+        _held_rolls.clear()
     return "", 204
 
 

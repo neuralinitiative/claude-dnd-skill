@@ -314,7 +314,7 @@ How a player's own d20s (attacks, checks, saves, death saves) get rolled is chos
 
 **Initiative is always DM-rolled** for every combatant (PCs and NPCs) regardless of mode, as are all NPC/monster rolls.
 
-**Rolls made on a phone** — a roll the DM asked for with `--dice-request` goes back to that request. A roll a player makes unprompted on the phone's dice pad reaches the DM's turn loop as `[<Char>] (roll): …`, and the DM asks what it was for if that isn't clear.
+**Rolls made on a phone** — a roll the DM asked for with `--dice-request` goes back to that request. A roll a player makes unprompted on the phone's dice pad reaches the DM as `[<Char>] (roll): …` with the next action anyone sends (it starts no turn of its own), and the DM asks what it was for if that isn't clear. Under autorun the DM asks for rolls with `--dice-request`, since a roll asked for out loud would wait like an unprompted one.
 
 **Per-player override** — a player can flip just their own character via the phone **Settings → Rolls** toggle. That POSTs to `/roll-pref`, and the DM honors a `[[<Char> roll mode: …]]` directive for that character, overriding the campaign default. Precedence: **per-character toggle > campaign `roll_mode`**.
 

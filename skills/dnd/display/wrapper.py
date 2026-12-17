@@ -21,11 +21,13 @@ internal data structures, and UI chrome onto the display.
 Security model (defence in depth):
   - Session gate: injection rejected if no active campaign file
   - Structural validation: every line must match [KnownCharacter]: text
+    (or [KnownCharacter] (roll): text / (requested roll): text, a phone roll)
   - Character allowlist: name must be in loaded party stats
   - Printable ASCII only: all control chars and escape sequences stripped
   - Shell metacharacter strip: $ ` \\ ; | & > < ( ) [ ] { } !
   - Per-line cap: 500 chars of action text
-  - Total payload cap: 1500 chars
+  - Caps: 8 action lines of 1500 chars in all, and 40 roll lines; past them
+    the newest contiguous run that fits is kept (the queue is appended to)
   - Audit log: every injection written to input_log.json with timestamp
   - Nothing is echoed back to attacker on rejection — silent drop
 """
@@ -123,11 +125,12 @@ _PRINTABLE    = re.compile(
 )
 _SHELL_CHARS  = re.compile(r'[$`\\;|&><()\[\]{}!]')  # no shell metacharacters
 _CHAR_NAME_RE = re.compile(r"^\w[\w '\-]{0,48}\w$|^\w{1,2}$", re.UNICODE)
-_ACTION_LINE  = re.compile(r"^\[([^\]]{1,50})\]:\s*(.{1,500})$")
+_ACTION_LINE  = re.compile(r"^\[([^\]]{1,50})\]( \((?:requested )?roll\))?:\s*(.{1,500})$")
 
-_MAX_LINES    = 8     # sanity cap — no party this large exists
+_MAX_LINES    = 8     # sanity cap on actions — no party this large exists
+_MAX_ROLLS    = 40    # roll lines: the display holds up to 5 unasked ones per character, 8 characters
 _MAX_LINE_LEN = 560   # [Name]: + 500 chars + slack
-_MAX_TOTAL    = 1500  # total payload cap
+_MAX_TOTAL    = 1500  # total cap on the action lines
 
 
 def _known_chars() -> set:
@@ -146,17 +149,18 @@ def _sanitize(raw: str) -> str | None:
 
     Returns the sanitized string ready to inject, or None (silent reject).
     A single failing line rejects the *entire* payload — no partial injection.
+    Past the caps, the newest contiguous run of lines that fits is kept.
     """
     # Session gate — no active campaign, no injection
     if not os.path.exists(CAMP_FILE):
         return None
 
     lines = [l.strip() for l in raw.strip().split("\n") if l.strip()]
-    if not lines or len(lines) > _MAX_LINES:
+    if not lines:
         return None
 
     known = _known_chars()
-    out   = []
+    out   = []     # (is a roll, sanitized line)
 
     for line in lines:
         if len(line) > _MAX_LINE_LEN:
@@ -167,7 +171,8 @@ def _sanitize(raw: str) -> str | None:
             return None  # structural violation — reject all
 
         char_name = m.group(1).strip()
-        action    = m.group(2).strip()
+        marker    = m.group(2) or ""          # " (roll)" / " (requested roll)" on a roll's line
+        action    = m.group(3).strip()
 
         if not _CHAR_NAME_RE.match(char_name):
             return None
@@ -181,13 +186,26 @@ def _sanitize(raw: str) -> str | None:
         if not action:
             return None
 
-        out.append(f"[{char_name}]: {action}")
+        out.append((bool(marker), f"[{char_name}]{marker}: {action}"))
 
-    if not out:
-        return None
-
-    result = "\n".join(out)
-    return result if len(result) <= _MAX_TOTAL else None
+    # The display appends to the queue, so lines sent between two Enters can
+    # pile up past the caps: keep the newest contiguous run that fits rather
+    # than none, stopping at the first line, action or roll, that doesn't fit.
+    # Rolls are counted apart, so they never use up the actions' caps.
+    start, actions, size, rolls = len(out), 0, 0, 0
+    for i in range(len(out) - 1, -1, -1):
+        is_roll, line = out[i]
+        if is_roll:
+            if rolls == _MAX_ROLLS:
+                break
+            rolls += 1
+        else:
+            if actions == _MAX_LINES or size + len(line) > _MAX_TOTAL:
+                break
+            actions += 1
+            size += len(line) + 1
+        start = i
+    return "\n".join(line for _, line in out[start:]) or None
 
 
 def _audit(text: str) -> None:

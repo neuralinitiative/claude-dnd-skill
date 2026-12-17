@@ -110,15 +110,25 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   cancel is still printed. `--wait` exits 2 whenever a roll is missing, also when the request was cancelled
   elsewhere or lost in a display restart, where it used to report success. The default `--wait-timeout` is 100 s
   instead of 120 s: an agent's shell tool commonly stops a command at 120 s, before the wait could cancel.
-- **A roll made on a phone reaches the DM in autorun.** `/player-input/dice` put the roll on the display
-  but not in `.input_queue`, which is all `check_input.py` and `autorun_wait.py` read, so an unprompted
-  roll never reached the DM's turn loop. It is now queued as `[<Char>] (roll): <text>`. A roll that
-  answers a pending `--dice-request` is not queued, since the DM is already waiting for it through that
-  request and would otherwise get it twice. Like a typed action, a roll is queued only for a party
-  member and, with `DND_REQUIRE_APPROVAL=1`, from an approved device, and line breaks in its label are
-  removed so it stays one line. The queue is appended to instead of overwritten, so a roll and a typed
-  action that land before the DM drains it are both kept, and the display's *Queued* indicator lists
-  every name waiting in it.
+- **A roll made on a phone reaches the DM.** `/player-input/dice` put the roll on the display but not in
+  `.input_queue`, which is all `check_input.py` and `autorun_wait.py` read, so an unprompted roll never reached
+  the DM's turn loop. It now reaches it as `[<Char>] (roll): <text>`. Under autorun it comes with the next action
+  anyone sends: players often roll first and then type what it was for, or roll just to see, so the display holds
+  the roll in memory (each player's newest five for up to 10 minutes, a newer one dropping their oldest) and
+  writes it to the queue just before that action, rather than starting a DM turn of its own. Without autorun
+  (no word from the autorun wait for 15 minutes) a roll is queued at once, for the DM's next `check_input.py`.
+  A roll that answers a pending `--dice-request` is not queued, nor one for a finished request, since the DM
+  gets those through the request. One for an open `--character any` request, which `--wait` can't track, is
+  queued at once as `[<Char>] (requested roll): <text>`, one per player, after any held rolls. Like a typed
+  action, a roll is queued only for a party member whose name passes a typed action's check (matched in any
+  case, written with the party's spelling; none before the party is pushed) and, with `DND_REQUIRE_APPROVAL=1`,
+  from an approved device, at most 30 a minute per device in a bucket of its own, and its label is cleaned
+  exactly like an action's text (no shell metacharacters, line breaks or bidi marks). The label
+  is cleaned where it is read, so the feed and `--wait` results, which also reach the DM, carry it too: a label
+  like `Stealth (DEX)` shows as `Stealth DEX`. The queue is appended to instead of overwritten, so lines that
+  land before the DM drains it are all kept, and the file never exists without its lines: a new queue is
+  written aside and moved into place. `/player-input/submit-now` sends held rolls too, ahead of the queue. The PTY wrapper (`wrapper.py`) accepts a roll's line, and past its caps
+  keeps the newest contiguous run that fits instead of dropping the whole queue.
 
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 

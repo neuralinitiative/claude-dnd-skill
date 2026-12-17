@@ -273,8 +273,9 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --autorun-threshold 0   # rese
 # Called at the start of each turn BEFORE processing the player's message.
 # Drains any actions queued from the display companion (e.g. iPad) and prints them.
 # Output: "[Max of Thraxx]: I draw my rapier" — empty if nothing queued. Clears the display indicator.
-# A roll made on a phone without a --dice-request comes as
-# "[Max of Thraxx] (roll): Max of Thraxx rolls 1d20+5: [12] +5 = 17 — Stealth".
+# A roll made on a phone without a --dice-request comes with the next action as
+# "[Max of Thraxx] (roll): Max of Thraxx rolls 1d20+5: [12] +5 = 17 — Stealth",
+# one for an open "--character any" request at once as "[Max of Thraxx] (requested roll): …".
 python3 ${CLAUDE_SKILL_DIR}/display/check_input.py
 ```
 
