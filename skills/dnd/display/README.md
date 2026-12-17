@@ -215,7 +215,8 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 
 - DM output is sent chunk by chunk via `send.py` after each narration block
 - ANSI escape codes and rows that are CLI chrome (borders, cost bars, spinner and prompt lines) are stripped server-side. A model/plan banner row is dropped only when it leads with a model: a full model id (`claude-opus-4-1-20250805`), `Claude Code v2.0.14`, a model with a point version (`Sonnet 4.5`), or a model followed by its plan after a `·`, `•`, `|` or `│` separator (`Opus 4 · Claude Max`). A sentence that merely contains *professional*, *sonnet* or a model name is narration and is kept, and so is a list row such as `Professional · 2 gp/day`
-- Characters render one at a time at ~18ms/char (typewriter effect)
+- Characters render one at a time at ~36 ms per character by default (typewriter effect); the **Type Speed** row in Settings
+  cycles Normal / Fast / Instant, and each browser remembers its choice across reloads (`localStorage["dnd-type-speed"]`)
 - Gaps of >1.8 seconds between chunks start a new text block
 - All previous responses remain visible and scroll naturally
 - NPC dialogue renders with an amber border; dice results render in gold inline style; tutor hints render as collapsible parchment blocks

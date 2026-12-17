@@ -10,6 +10,12 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Added
+- **The display remembers its Type Speed.** The Settings column's Type Speed step (Normal / Fast / Instant) lived
+  only in the open page, so every reload or Chromecast restart went back to Normal mid-session. Each browser now
+  keeps its choice in `localStorage["dnd-type-speed"]`, like the theme and text size, and restores it when the
+  page loads, so the first narration after a reload already types at that speed.
+
 ### Fixed
 - **The Gemini API key no longer travels in the request URL.** `tts.py` called
   `generateContent?key=<key>`, and a URL is what proxies and servers write to their access logs, so the key
