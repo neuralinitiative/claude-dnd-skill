@@ -10,7 +10,77 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Added
+- **The display remembers its Type Speed.** The Settings column's Type Speed step (Normal / Fast / Instant) lived
+  only in the open page, so every reload or Chromecast restart went back to Normal mid-session. Each browser now
+  keeps its choice in `localStorage["dnd-type-speed"]`, like the theme and text size, and restores it when the
+  page loads, so the first narration after a reload already types at that speed.
+- **Remove one card from the display.** `push_stats.py --remove-player "<Name>"` (repeatable) drops that
+  party or companion card and leaves the others. The exact name wins; otherwise case and stray spaces
+  are ignored. Cards merge by name, so a companion who left,
+  or a card pushed under a wrong name, stayed for the whole session; the only ways out were
+  `--replace-players` or `--clear`, which drop every card. Open displays drop the card at once, without a
+  reload. `companion leave` now removes the companion's card.
+- **Character files written in Obsidian render cleanly on the phone's Sheet tab.** The display's markdown
+  renderer showed Obsidian syntax as clutter: a YAML frontmatter block became two rules around a run-on line of
+  keys, block IDs (` ^some-id`) showed as text, and a `[[target|label]]` link showed its brackets and target,
+  with its `|` splitting a table row into an extra cell. Frontmatter is now dropped, block IDs are hidden, and a
+  wikilink or embed shows only its label as plain text, never a link (`[[target#Heading]]` → *Heading*,
+  `[[folder/target]]` → *target*). Numbered lists (keeping their numbers), `>` quotes and callouts render as lists
+  and quotes instead of running into one paragraph. Plain markdown files need no change.
+- **The display port is configurable.** Set `DND_DISPLAY_PORT` to run the display on another port
+  (the default stays `5001`, so nothing changes for anyone who doesn't set it). The app and every
+  script that talks to it (`send.py`, `push_stats.py`, `autorun_wait.py`, `dice_player.py`,
+  `wrapper.py`, `start-display.sh`, `setup_tls.py`) read it through one helper, `display_port()` in
+  `scripts/paths.py`, so they always agree; a value that is not a port stops them with an error
+  instead of falling back to 5001. A second display (another campaign, or a test display) can now
+  run beside a live one, and a user can move off 5001 when something else holds it.
+  The test suite no longer reaches a running display: `tests/test_send_stdin_socket.py` ran the real
+  `send.py`, which posted its test lines into whatever held port 5001, a game in progress included.
+  Its runs now post to a throwaway stub server, and `tests/__init__.py` points every script the suite
+  runs (`tracker.py` and `calendar.py` push through `push_stats.py` and `send.py`) at an unused port,
+  whatever `DND_DISPLAY_PORT` the user has set.
+
 ### Fixed
+- **The Gemini API key no longer travels in the request URL.** `tts.py` called
+  `generateContent?key=<key>`, and a URL is what proxies and servers write to their access logs, so the key
+  could leak wherever a request was logged. The key now goes in the `x-goog-api-key` header, which Gemini
+  accepts in its place. Nothing to change on an existing install.
+- **Narration that said "professional" or named a model vanished from the display.** The CLI-chrome filter
+  dropped any narration line that contained *Professional*, *Sonnet*, *Haiku*, *Opus* or *Claude Code*, even
+  inside another word, so "She is a professional", "an octopus" and "the bard recites a sonnet" never reached the
+  screen and nothing said why. Only the CLI's model/plan banner rows are dropped now, and only when they lead with a
+  model: a full id (`claude-opus-4-1-20250805`), `Claude Code v2.0.14`, a model with a point version (`Sonnet 4.5`),
+  or a model followed by its plan (`Opus 4 · Claude Max`). A plan word never leads such a row, so a list row like
+  `Professional · 2 gp/day` is narration too.
+- **Autorun confirms a pickup in localhost mode.** `autorun_wait.py` read the `.token` file that only
+  LAN mode writes, inside a `try/except` that swallowed the error, so in localhost mode it never sent
+  `POST /queue/consumed`: the display kept *⏳ Queued — fires on DM Enter* and the phone never showed
+  *✓ The DM has your move*. It now sends the token only when the file exists, as `send.py` and
+  `push_stats.py` already do.
+- **The world clock showed the sun at dawn and at night for a descriptive time.** The clock looked the
+  whole `time` string up in its icon table, so `"dawn, ~6am"` or `"night ~11pm"` fell back to the default
+  sun, although the sky canvas drew the right sky. The icon now follows the first word of the time that
+  names a time of day, wherever it stands and whatever punctuation surrounds it; `late` counts only on its
+  own, so `"late afternoon"` keeps the sun.
+- **The phone's Sheet tab missed slug-named character files, and "9 m" read "9 m ft".** `/character/<name>` looked
+  only for `characters/<Name>.md`, so a sheet saved as `characters/ann-lee.md`, or moved to `characters/ann_lee.md`
+  by `npc_rename.py --type pc`, answered "No sheet found" on the phone. The route now tries the name as given, then
+  its slugs, in the campaign first and the global roster after, so a stale roster copy no longer wins over the
+  campaign's own sheet. The sheet modal added " ft" to every speed; it now adds it only to a bare number. Since more
+  sheets now reach the phone, character creation says that the player sees the file, and that secrets about a PC
+  belong in `state.md → ## DM Notes`.
+- **The newest narration block had no play button, and a flush could delete its last paragraph.** The
+  typewriter finalised a block (badge and speaker button) from an idle timer armed when a chunk arrived, so
+  a narration that took longer than 3.6 seconds to type got its button only when the next message came; one
+  followed by an NPC, player or dice block never got it, and neither did any block at Instant type speed.
+  Auto Narrate skipped all of these. The timer is now armed again when typing finishes, at Instant speed
+  too, and a block that is closed by the next block is finalised first. A hidden tab renders narration at
+  once (keeping an open italic or bold span) and scrolls it into view, as Instant speed now does too.
+  Finalising also removed the typewriter's cursor element, which is the block's last paragraph, so a body
+  without a final newline lost its last line; now only an empty last paragraph is dropped, also when the
+  next block closes the narration. Since a narration and the NPC line after it are now both finished at
+  once, a block whose audio arrives after another block has started no longer plays over it.
 - **With `DND_CAMPAIGN_ROOT` set, the save-time tail check always reported "MISSING".** The display writes the replay
   tail to `<data root>/campaigns/<name>/session_tail.json`, but `verify_tail.sh` and `write_canonical_tail.py` built
   the path by hand and skipped the `campaigns/` folder whenever the variable was set. The check at `/dm:dnd save` and

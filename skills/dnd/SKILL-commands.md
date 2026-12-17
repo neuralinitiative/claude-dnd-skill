@@ -161,6 +161,8 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
 
    For casters, add `"spells": {"cantrips":["..."],"level1":["..."]}` inside `sheet`. Omit for non-casters.
 
+   `speed`: a number means feet (30 → "30 ft"); a string with its own unit is shown as written ("9 m", "30 ft, fly 60 ft").
+
    **Inspiration:** read from `state.md → ## Current Situation → Party status`. Set `"inspiration": 1` (or `true`) if the character has it, `0` if not. Inspiration is NOT reset by a long rest — it persists until spent. Must be explicitly tracked in the party status line at `/dm:dnd save` (e.g., `Mara: Inspiration ✓`) and loaded at `/dm:dnd load`. Use `push_stats.py --player <name> --inspiration true/false` for mid-session updates.
 
    `--replace-players` clears stale characters from previous campaigns. Build the JSON from the character file — every field above is required for the card and sheet tabs to render correctly.
@@ -516,7 +518,7 @@ Pull the latest skill changes from `origin/main`.
 ## `/dm:dnd display [start|stop|status]`
 - `start` → ask LAN mode [y/n]; run `bash ${CLAUDE_SKILL_DIR}/display/start-display.sh [--lan]`; print URL(s)
 - `stop` → `kill $(cat ${CLAUDE_SKILL_DIR}/display/app.pid) 2>/dev/null && rm -f ${CLAUDE_SKILL_DIR}/display/app.pid`
-- `status` → `curl -sk $(cat ${CLAUDE_SKILL_DIR}/display/.scheme 2>/dev/null || echo http)://localhost:5001/ping` — reachable or unreachable
+- `status` → `curl -sk $(cat ${CLAUDE_SKILL_DIR}/display/.scheme 2>/dev/null || echo http)://localhost:${DND_DISPLAY_PORT:-5001}/ping` — reachable or unreachable (the port is 5001 unless `DND_DISPLAY_PORT` is set)
 - No argument → print quick-start instructions
 
 ---
@@ -567,7 +569,7 @@ Default to `Step by step` if the question is dismissed. Either path lands in the
 4. Run `character.py calc --race <race> [--subrace <subrace>]` with the BASE ability array. **It applies the racial bonuses itself** and prints base / race / final, along with every secondary stat — do not add racial bonuses by hand first, and do not omit `--race`. An unknown race exits non-zero rather than applying nothing, so a typo cannot produce a sheet quietly missing its bonuses. `lookup.py race <name>` has the full entry (bonuses, traits, speed, languages) if the player wants to read it. **In a 2024 campaign the increase comes from the background instead:** run `character.py calc --background <acolyte|criminal|sage|soldier> --background-asi STR=2,CON=1` (or `+1/+1/+1`) and no `--race`; it checks the increase is one the background allows and prints base / background / final. Add `--armor <srd-armor-index> [--shield]` (or `--armor none`) for the Armor Class.
 5. Ask: Fighting Style (Fighter/Paladin/Ranger), spells (if caster)
 6. Assign starting equipment per class + background
-7. Write to `characters/<name>.md` using `templates/character-sheet.md`; set `## Campaign History → Origin campaign`
+7. Write to `characters/<name>.md` using `templates/character-sheet.md`; set `## Campaign History → Origin campaign`. With the display running, the player sees this file on the display's Sheet tab (on a phone opened as this character), word for word, so anything about the character the player must not know goes in `state.md → ## DM Notes`, not in the sheet.
 8. Add to `state.md` party line. **Then tie the character into the story.** Read `world.md` (`## Adventure Nodes`, factions, NPCs) and pick one thread that connects to this character's pillar, background or class: someone in a node who knows them, a faction that wants what they have, a place their past runs through. Write it as one line in the sheet's `## Character Pillar → Active hooks` and add it to `state.md → ## Open Threads & Rumours`, then make it surface in their first session. This is a connection in the world, not a new fact about the character: it never contradicts what the player wrote, and with no pillar it builds on background and class alone (the pillar itself stays blank). A character the story never reaches for drifts through the campaign as a passenger.
 9. Mirror to global roster: `cp characters/<name>.md ~/.claude/dnd/characters/<name>.md`
 10. Run supplemental builder to fetch any non-SRD spells/features the character uses:
