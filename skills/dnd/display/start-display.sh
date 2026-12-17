@@ -6,6 +6,9 @@
 #   bash start-display.sh --lan        # LAN mode, HTTP  ← use this for home/trusted networks
 #   bash start-display.sh --lan --tls  # LAN mode, HTTPS ← use this on public/untrusted networks
 #
+# The display listens on port 5001; set DND_DISPLAY_PORT for another one
+# (send.py, push_stats.py and the other scripts read the same variable).
+#
 # HTTP is the default. Guests and new devices connect instantly with no setup.
 # TLS adds encryption but requires a one-time certificate install on each device.
 
@@ -21,6 +24,11 @@ CERT_SERVER_PID="$DISPLAY_DIR/.cert-server.pid"
 # /plugin update and devices don't have to re-trust them. Resolve via paths.py.
 RT="$(python3 -c "import sys,os;sys.path.insert(0,os.path.join('$DISPLAY_DIR','..','scripts'));from paths import runtime_dir;print(runtime_dir())" 2>/dev/null)"
 [ -z "$RT" ] && { RT="${DND_CAMPAIGN_ROOT:-$HOME/.claude/dnd}/.runtime"; mkdir -p "$RT"; }
+# Display port (DND_DISPLAY_PORT, default 5001), read by paths.py like the app
+# and its clients. A bad value stops here, before the running display is killed.
+PORT="$(python3 -c "import sys,os;sys.path.insert(0,os.path.join('$DISPLAY_DIR','..','scripts'));from paths import display_port
+try: print(display_port())
+except ValueError as e: sys.exit(e)")" || exit 1
 
 # ── Parse flags ───────────────────────────────────────────────────────────────
 LAN_FLAG=""
@@ -106,7 +114,7 @@ $TLS_MODE && APP_ARGS="$APP_ARGS --tls"
 nohup python3 "$DISPLAY_DIR/dnd-display-app.py" $APP_ARGS > "$LOG" 2>&1 &
 echo $! > "$PID_FILE"
 
-LOCAL_URL="${SCHEME}://localhost:5001"
+LOCAL_URL="${SCHEME}://localhost:${PORT}"
 
 # Wait up to 5 s for the server to become ready
 for i in $(seq 1 10); do
@@ -114,7 +122,7 @@ for i in $(seq 1 10); do
   if curl -sk "$LOCAL_URL/ping" > /dev/null 2>&1; then
     echo ""
     echo "Display started — $LOCAL_URL"
-    [[ -n "$LAN_IP" ]] && echo "LAN access:     ${SCHEME}://${LAN_IP}:5001"
+    [[ -n "$LAN_IP" ]] && echo "LAN access:     ${SCHEME}://${LAN_IP}:${PORT}"
 
     if $TLS_MODE; then
       echo ""
@@ -139,7 +147,7 @@ for i in $(seq 1 10); do
       echo "  Mac (other than this machine):"
       echo "    Open cert.pem → Keychain Access → mark as Always Trust"
       echo ""
-      echo "  Step 2 — open  https://${LAN_IP}:5001  in the device browser."
+      echo "  Step 2 — open  https://${LAN_IP}:${PORT}  in the device browser."
       echo "  No further warnings after the cert is trusted."
       echo ""
       echo "  The cert server on :8080 runs until the display is stopped."

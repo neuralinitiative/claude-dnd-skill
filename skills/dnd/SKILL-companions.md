@@ -165,7 +165,9 @@ Companions that were never spawned get their journal updated from your own notes
   since S<N>)` to `## Live State Flags`, and push it to the display sidebar if it is running.
 - **`leave <name> [reason]`** — set `**Status:** left (S<N>, <reason>)` (or `away (<where>)` for a temporary
   split), send a last `TRIGGER: aftermath` so it can say goodbye in its own voice, stop sending it briefings,
-  restore its `npcs.md` Attitude from its opinion table, and update `## Live State Flags`.
+  restore its `npcs.md` Attitude from its opinion table, and update `## Live State Flags`. If the display is
+  running, remove its sidebar card with `push_stats.py --remove-player "<Name>"` (for `away`, too, if it
+  won't be back this session).
 - **Levelling** — companions level up with the party. When a PC levels, for each active companion: roll its HP
   die with `dice.py`, then follow *Character choices*.
 - **`mode <name> agent|dm`** — switch who plays the companion. `dm`: send one last `TRIGGER: end-of-session
