@@ -10,6 +10,12 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
+### Fixed
+- **The Gemini API key no longer travels in the request URL.** `tts.py` called
+  `generateContent?key=<key>`, and a URL is what proxies and servers write to their access logs, so the key
+  could leak wherever a request was logged. The key now goes in the `x-goog-api-key` header, which Gemini
+  accepts in its place. Nothing to change on an existing install.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together
