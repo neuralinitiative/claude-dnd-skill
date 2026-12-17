@@ -112,30 +112,41 @@ class SupersededTest(unittest.TestCase):
 
 
 class SupersededRuleDocTest(unittest.TestCase):
-    """The DM's side: on the notice, stop instead of restarting the wait."""
+    """The DM's side: on the notice, stop instead of restarting the wait.
+
+    SKILL.md is loaded every session and this case is rare, so the rule is one
+    bullet; display/README.md (Troubleshooting) has the longer explanation.
+    """
 
     @classmethod
     def setUpClass(cls) -> None:
         skill = (REPO / "skills" / "dnd" / "SKILL.md").read_text(encoding="utf-8")
         start = skill.index("**Autorun / taxi mode**")
         cls.autorun = skill[start: skill.index("Autorun security model", start)]
-        start = skill.index("**Player input queue (display companion):**")
-        cls.queue_rule = skill[start: skill.index("\n\n", start + 50)]
+        cls.rule = next((line for line in cls.autorun.splitlines() if SUPERSEDED_LINE in line), "")
 
     def test_the_notice_stops_the_loop(self) -> None:
-        self.assertIn(SUPERSEDED_LINE, self.autorun)
-        self.assertIn("Don't restart the wait", self.autorun)
-        self.assertIn("another DM session is attached to this display", self.autorun)
+        self.assertIn("don't restart it", self.rule)
+        self.assertIn("another DM session has this display", self.rule)
 
     def test_a_stopped_session_leaves_the_queue_alone(self) -> None:
-        # check_input.py drains the same queue the other session's wait reads,
-        # so the turn-start check must yield to the notice too.
-        self.assertIn("don't run `check_input.py` either", self.autorun)
-        self.assertIn("unless your autorun wait was superseded", self.queue_rule)
+        # check_input.py drains the same queue the other session's wait reads.
+        self.assertIn("don't run `check_input.py`", self.rule)
 
-    def test_a_leftover_wait_of_your_own_is_ignored(self) -> None:
-        # A wait moved to the background is replaced by the DM's own restart.
-        self.assertIn("a leftover wait of your own", self.autorun)
+    def test_the_stop_lasts_until_the_other_session_stops(self) -> None:
+        # The turn-start check_input.py and the restart after a DM message are
+        # general rules. Without an end condition the stopped session goes back
+        # to them on its next turn, takes the other session's queued actions
+        # and knocks its wait out again; with one, the stop is plainly
+        # temporary, so autorun stays on in state.md and resumes afterwards.
+        self.assertIn("until the other session has stopped", self.rule)
+
+    def test_only_the_newest_wait_counts(self) -> None:
+        # Every wait claims the display when it starts, so an older wait of the
+        # DM's own (moved to the background, or left after an interrupt) prints
+        # the same line when the DM's next wait replaces it. Only a notice from
+        # the newest wait means another session has the display.
+        self.assertIn("the wait you started most recently", self.rule)
 
     def test_the_notice_is_read_before_the_timeout_restart(self) -> None:
         # Both leave AUTORUN empty; the restart rule must not swallow the notice.

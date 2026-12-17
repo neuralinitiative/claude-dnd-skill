@@ -258,6 +258,11 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 **Display won't start: the port is taken**
 - `app.log` shows `Address already in use`: another program holds 5001. Set `DND_DISPLAY_PORT` to a free port (see *Port* under Setup)
 
+**Autorun says `[autorun] superseded by another DM loop`**
+- A newer `autorun_wait.py` took over the display, and the players' actions now go to it.
+- From the wait the DM started most recently, it means a second DM session is attached to this display. Close one: two sessions that keep restarting their waits take turns taking player messages. Leave `autorun` in `state.md` alone, since both sessions read it; if the session you keep is the one whose wait stopped, ask its DM to restart the wait.
+- From an older wait of the same session (one moved to the background, or left running after an interrupt), it only means the DM's newer wait replaced it: nothing to do.
+
 **Browser shows certificate warning**
 - Only expected when started with `--tls`. Click "Advanced → Proceed" once; the browser will remember it.
 - In HTTP mode (default) there are no certificate warnings.
