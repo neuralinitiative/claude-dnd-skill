@@ -119,8 +119,9 @@ def _find_resolved_roll(character: str, spec: str, since_ts: float) -> "dict | N
             log = json.load(f)
     except FileNotFoundError:
         return None
-    # We can't compare timestamps because text_log entries don't carry them —
-    # scan from newest backward and pick the first match.
+    # Entries logged before the display stamped each line's time (`ts`) carry
+    # none, so no timestamp is compared — scan from newest backward and pick
+    # the first match.
     needle = f"{character} rolls {spec}"
     for entry in reversed(log):
         if entry.get("dice") and entry.get("text", "").startswith(needle):

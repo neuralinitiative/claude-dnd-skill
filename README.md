@@ -682,7 +682,7 @@ The sidebar:
 
 ### Replay Buffer
 
-The server buffers the last 60 text chunks to disk (`text_log.json`). Reconnecting browsers (Chromecast drop, tab refresh) replay the full session history automatically — no narration is lost.
+The server keeps the session's text log on disk (`text_log.json`) and replays its most recent 200 entries to every browser that connects or reconnects (Chromecast drop, tab refresh, a phone waking up), an empty replay when the log is empty. The replay replaces what the page was showing, so a reconnect never duplicates the transcript. Every entry carries an `id` that only grows, and the page remembers the newest one it showed: with Auto Narrate on, a freshly opened page reads none of the replay, and a page that reconnects reads the narration that arrived while its stream was down, one block after another, until new narration or a tap on a play button takes over. It reads at most the 5 newest missed blocks, and only those logged in the last 10 minutes, since each block is a paid TTS call; older missed blocks stay on screen, unread. A phone that slept or backgrounded the tab reopens the stream when it becomes visible again after more than 10 seconds, when the browser restores it from the back/forward cache, and when the network comes back.
 
 ---
 

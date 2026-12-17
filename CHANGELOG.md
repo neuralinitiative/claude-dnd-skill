@@ -48,6 +48,21 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   `[autorun] superseded by another DM loop` to stderr and exits 3, and `SKILL.md` tells the DM to stop
   the wait and tell the player instead of restarting it. A replaced wait also leaves the queued action
   and the waiting indicator to the newer wait instead of taking the action or hiding the countdown.
+- **Every reconnect added another copy of the transcript, and a sleeping phone stopped receiving narration.** Each
+  connection to `/stream` starts with a replay of recent history, and the page appended it to what it already
+  showed, so a server restart or a dropped connection doubled the feed. The replay now replaces the feed and stops
+  any reveal or held block from before. With Auto Narrate on, a replay also asked `/tts` for every replayed block at
+  once, and only the last one played. Every logged line now carries an `id` that only grows, and the page remembers
+  the newest one it showed: a freshly opened page reads none of the replay, and a page that reconnects reads only
+  the narration that arrived while its stream was down, one block after another: at most the 5 newest blocks, and only
+  those logged in the last 10 minutes, as each is a paid TTS call. Lines also keep the time they were logged, and the
+  replay carries the server's clock to measure it. Effect-expired cards are now logged too (not in the session tail,
+  and DM help doesn't count them as scene), so they survive the rebuild, and two pages whose countdowns end together
+  make one card. `/stream` sends its replay even
+  when the log is empty, so a page that slept through a `/clear` drops the old feed. A phone that slept could keep a
+  stream that looked open but received nothing, so the page now reopens it when it becomes visible after more than
+  10 seconds hidden, on a back/forward-cache restore and when the network comes back. `/stream` also stops setting
+  `Transfer-Encoding: chunked` itself, which the server already adds, so the header is no longer sent twice.
 
 ## [2.9.0] — 2026-12-17 — Narration that stays on screen, settings that stick, and a date line that finally posts
 
