@@ -215,8 +215,12 @@ class InvalidPortTest(unittest.TestCase):
         # Plain ASCII digits only: the shell side (`${DND_DISPLAY_PORT:-5001}` in
         # hand-built URLs) pastes the value as it is, so int()'s extras ("5_002",
         # "+5002", full-width digits) would serve on a port those URLs miss.
+        # os.environ is swapped for a plain dict rather than patched in place:
+        # under an ASCII locale (the non-UTF-8 CI job) os.environ cannot hold
+        # the full-width value at all, and the check under test only reads it.
         for raw in ("abc", "0", "-1", "65536", "50O1", "5_002", "+5002", "５００２"):
-            with self.subTest(raw=raw), mock.patch.dict(os.environ, {"DND_DISPLAY_PORT": raw}):
+            env = {**os.environ, "DND_DISPLAY_PORT": raw}
+            with self.subTest(raw=raw), mock.patch.object(os, "environ", env):
                 with self.assertRaisesRegex(ValueError, "DND_DISPLAY_PORT"):
                     display_port()
 

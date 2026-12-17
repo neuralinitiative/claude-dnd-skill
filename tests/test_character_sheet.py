@@ -118,6 +118,12 @@ class SheetLookupTests(unittest.TestCase):
         self.assertIn("Ranger 3", r.get_data(as_text=True))
 
     def test_a_pc_renamed_to_a_name_with_an_accent_keeps_its_sheet(self):
+        try:
+            os.fsencode("Zoë Hart")
+        except UnicodeEncodeError:
+            # An ASCII locale cannot put the name on a command line at all, so
+            # the rename never starts. The UTF-8 and Windows jobs cover it.
+            self.skipTest("this locale cannot pass a non-ASCII argument to a subprocess")
         camp = self.chars.parent
         (camp / "state.md").write_text("# State\nParty: Mira Vale\n", encoding="utf-8")
         (self.chars / "mira_vale.md").write_text("# Mira Vale\nRanger 3\n", encoding="utf-8")
