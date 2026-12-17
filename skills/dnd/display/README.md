@@ -47,8 +47,9 @@ with no setup required. This is the recommended mode for home and trusted networ
 - A plain HTTP server starts on `:8080` so devices can download `cert.pem`
 - Full per-platform install instructions are printed to the CLI (iOS, Android, Mac)
 
-In LAN mode a token is generated and stored at `.token`. The `send.py` and `push_stats.py`
-scripts read this file automatically.
+In LAN mode a token is generated and stored at `.token`. `send.py`, `push_stats.py` and
+`autorun_wait.py` send it whenever that file exists. A localhost-mode server checks no token,
+so they also work when there is none.
 
 **Port.** The display listens on port 5001 by default. To use another one, set
 `DND_DISPLAY_PORT` in the environment Claude Code runs in (for example
@@ -105,10 +106,10 @@ to the sidebar on load.
 
 | Component | Role |
 |---|---|
-| `dnd-display-app.py` | Flask server — receives `send.py` POSTs, strips ANSI/TUI chrome, detects scene from keywords, pushes via SSE |
+| `dnd-display-app.py` | Flask server — receives `send.py` POSTs, strips ANSI codes and pure CLI rows (box borders, spinner and prompt lines, cost bars, the model/plan banner), detects scene from keywords, pushes via SSE |
 | `autorun_wait.py` | Blocking wait for autorun mode — pure-python (TCC-safe), drives the turn loop between responses |
 | `send.py` | Single pipeline for all display updates — narration, dice, NPC dialogue, stat changes, timed effects |
-| `push_stats.py` | Bulk stat pushes (party load, turn order, world time, factions) |
+| `push_stats.py` | Bulk stat pushes (party load, turn order, world time, factions); `--remove-player NAME` drops one card and leaves the others |
 | `check_input.py` | Drains the player input queue (autorun mode) — called at turn start |
 | `dm_help.py` | One-shot hint fired by the ◈ DM Help button on the display |
 | `audio.py` | Scans narration for SFX triggers; serves synthesized WAV files to browsers |
@@ -152,7 +153,9 @@ python3 push_stats.py --world-time \
   '{"date":"19 Ashveil 1312 AR","day_name":"Moonday","time":"morning","season":"Long Hollow","weather":"calm"}'
 ```
 
-Valid `time`: `dawn`, `morning`, `midday`, `afternoon`, `evening`, `dusk`, `night`
+Valid `time`: `dawn`, `morning`, `midday`, `afternoon`, `evening`, `dusk`, `night`.
+A descriptive time works too (`"dawn, ~6am"`, `"early evening"`): the clock's icon follows its
+first word that names a time of day.
 Valid `weather`: `calm`, `clear`, `overcast`, `rainy`, `stormy`
 
 ### Stat sidebar
@@ -202,7 +205,7 @@ When a round-based effect expires naturally (reaches 0 on turn advance), the dis
 
 ### Player input panel (autorun mode)
 
-When autorun is enabled, a collapsible input panel appears at the bottom of the display. Players on any device can submit their action before their turn with a **one-tap send** (no separate stage/ready step), and a status strip tracks the turn — *Your move → Sending… → Sent → ✓ The DM has your move → narrating*. The `✓ The DM has your move` toast fires when `check_input.py` actually drains the action off the queue (POST `/queue/consumed`), not just when it's staged. A pie-clock countdown shows the remaining wait window; the queued action is picked up automatically by `check_input.py` at turn start.
+When autorun is enabled, a collapsible input panel appears at the bottom of the display. Players on any device can submit their action before their turn with a **one-tap send** (no separate stage/ready step), and a status strip tracks the turn — *Your move → Sending… → Sent → ✓ The DM has your move → narrating*. The `✓ The DM has your move` toast fires when the autorun wait (`autorun_wait.py`) actually takes the action off the queue (POST `/queue/consumed`), not just when it's staged. A pie-clock countdown shows the remaining wait window; the queued action is picked up automatically by `check_input.py` at turn start.
 
 Device approval defaults to trusting any LAN device; set `DND_REQUIRE_APPROVAL=1` to restore the approve/deny gate.
 
@@ -212,6 +215,8 @@ Enable autorun:
 ```
 
 **Player Settings (phone):** each device has a Settings view with a **Text Size** stepper (per-browser font scaling, anti-FOUC), a **Narration** length slider (250–2500 words → `POST /narration-pref`, surfaced to the DM as a `[[Narration length…]]` directive), and — when the device is bound to a PC — a **Rolls** toggle that flips that character between players-roll and DM-auto-roll (`POST /roll-pref`, surfaced as a `[[<Char> roll mode: …]]` directive). See the main README's [Dice & Roll Handling](../../../README.md#dice--roll-handling).
+
+**Sheet tab (phone):** a phone bound to a character (`?char=<Name>`) shows that character's file (`GET /character/<name>`) as formatted text: headings, bold and italic, bullet and numbered lists, `>` quotes and pipe tables. A character file kept in an [Obsidian](https://obsidian.md) vault renders cleanly too: a leading YAML frontmatter block is dropped, trailing block IDs (` ^some-id`) are hidden, and `[[wikilinks]]` show only their label, as plain dotted-underlined text, never a link (`[[target|label]]` → *label*, `[[target#Heading]]` → *Heading*, `[[folder/target]]` or `[[target#^block]]` → *target*; an embed `![[portrait.png]]` → *portrait.png*). A `|` inside a wikilink doesn't split a table cell, and a callout (`> [!note] Title`) shows as a quote headed *Title*. None of it is required: plain markdown files need no change.
 
 ### DM Help button
 
@@ -230,9 +235,11 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 ### Text rendering
 
 - DM output is sent chunk by chunk via `send.py` after each narration block
-- ANSI escape codes and TUI chrome (borders, cost bars) are stripped server-side
-- Characters render one at a time at ~18ms/char (typewriter effect)
+- ANSI escape codes and rows that are CLI chrome (borders, cost bars, spinner and prompt lines) are stripped server-side. A model/plan banner row is dropped only when it leads with a model: a full model id (`claude-opus-4-1-20250805`), `Claude Code v2.0.14`, a model with a point version (`Sonnet 4.5`), or a model followed by its plan after a `·`, `•`, `|` or `│` separator (`Opus 4 · Claude Max`). A sentence that merely contains *professional*, *sonnet* or a model name is narration and is kept, and so is a list row such as `Professional · 2 gp/day`
+- Characters render one at a time at ~36 ms per character by default (typewriter effect); the **Type Speed** row in Settings
+  cycles Normal / Fast / Instant, and each browser remembers its choice across reloads (`localStorage["dnd-type-speed"]`). A hidden tab renders the text at once.
 - Gaps of >1.8 seconds between chunks start a new text block
+- A block is finished (its badge and play button added) 1.8 seconds after its last character is typed, or as soon as an NPC, player or dice block follows it, so the newest block never waits for the next message
 - All previous responses remain visible and scroll naturally
 - NPC dialogue renders with an amber border; dice results render in gold inline style; tutor hints render as collapsible parchment blocks
 
