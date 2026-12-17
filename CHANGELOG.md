@@ -16,6 +16,29 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   keeps its choice in `localStorage["dnd-type-speed"]`, like the theme and text size, and restores it when the
   page loads, so the first narration after a reload already types at that speed.
 
+### Fixed
+- **The Gemini API key no longer travels in the request URL.** `tts.py` called
+  `generateContent?key=<key>`, and a URL is what proxies and servers write to their access logs, so the key
+  could leak wherever a request was logged. The key now goes in the `x-goog-api-key` header, which Gemini
+  accepts in its place. Nothing to change on an existing install.
+- **Narration that said "professional" or named a model vanished from the display.** The CLI-chrome filter
+  dropped any narration line that contained *Professional*, *Sonnet*, *Haiku*, *Opus* or *Claude Code*, even
+  inside another word, so "She is a professional", "an octopus" and "the bard recites a sonnet" never reached the
+  screen and nothing said why. Only the CLI's model/plan banner rows are dropped now, and only when they lead with a
+  model: a full id (`claude-opus-4-1-20250805`), `Claude Code v2.0.14`, a model with a point version (`Sonnet 4.5`),
+  or a model followed by its plan (`Opus 4 · Claude Max`). A plan word never leads such a row, so a list row like
+  `Professional · 2 gp/day` is narration too.
+- **Autorun confirms a pickup in localhost mode.** `autorun_wait.py` read the `.token` file that only
+  LAN mode writes, inside a `try/except` that swallowed the error, so in localhost mode it never sent
+  `POST /queue/consumed`: the display kept *⏳ Queued — fires on DM Enter* and the phone never showed
+  *✓ The DM has your move*. It now sends the token only when the file exists, as `send.py` and
+  `push_stats.py` already do.
+- **The world clock showed the sun at dawn and at night for a descriptive time.** The clock looked the
+  whole `time` string up in its icon table, so `"dawn, ~6am"` or `"night ~11pm"` fell back to the default
+  sun, although the sky canvas drew the right sky. The icon now follows the first word of the time that
+  names a time of day, wherever it stands and whatever punctuation surrounds it; `late` counts only on its
+  own, so `"late afternoon"` keeps the sun.
+
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
 Two reported defects, one deadline and a set of table rules, released together
