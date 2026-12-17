@@ -1189,11 +1189,17 @@ _load_stats()
 _input_queue: list[dict] = []
 _input_lock = threading.Lock()
 
-# Pending DM-issued dice requests: request_id → {chars: set[str], meta: {...}, started_at: float}
+# Pending DM-issued dice requests:
+#   request_id → {chars: set[str], meta: {...}, started_at: float, results: [roll, ...]}
 # A request is "complete" when its chars set is empty (every prescribed player rolled).
-# send.py --wait polls GET /dice-request/<id> to know when the DM can move on.
+# send.py --wait polls GET /dice-request/<id> to know when the DM can move on, and
+# prints the rolls it returns.
 _dice_pending: dict = {}
 _dice_pending_lock = threading.Lock()
+# Rolls of the most recently completed requests (request_id → [roll, ...]), so a
+# poll that lands after the last roll still gets every value. Oldest dropped first.
+_dice_done: dict = {}
+_DICE_DONE_KEEP = 50
 
 
 def _dice_pending_snapshot() -> list:
@@ -2231,6 +2237,19 @@ def player_dice():
     suffix = f" — {label}" if label else ""
     text   = f"{character} rolls {spec}{mod_str}: {breakdown} = {total}{suffix}"
 
+    result = {
+        "character": character,
+        "spec": spec,
+        "modifier": modifier,
+        "advantage": adv,
+        "rolls": rolls,
+        "kept": kept,
+        "both": both,
+        "subtotal": subtotal,
+        "total": total,
+        "text": text,
+    }
+
     payload   = {"text": text, "dice": True}
     log_entry = {"text": text, "dice": True}
     try:
@@ -2249,7 +2268,8 @@ def player_dice():
     _broadcast(payload)
 
     # Correlate against any pending DM request. Case-insensitive match on the
-    # character name — drop them from the request's expected-rollers set.
+    # character name — drop them from the request's expected-rollers set and
+    # keep the roll for the DM's GET /dice-request/<id>.
     pending_changed = False
     if req_id:
         with _dice_pending_lock:
@@ -2259,25 +2279,17 @@ def player_dice():
                 matched = next((c for c in entry["chars"] if c.lower() == ci), None)
                 if matched is not None:
                     entry["chars"].discard(matched)
+                    entry["results"].append(result)
                     pending_changed = True
                     if not entry["chars"]:
                         _dice_pending.pop(req_id, None)
+                        _dice_done[req_id] = entry["results"]
+                        while len(_dice_done) > _DICE_DONE_KEEP:
+                            _dice_done.pop(next(iter(_dice_done)))
     if pending_changed:
         _broadcast({"dice_pending": _dice_pending_snapshot()})
 
-    return jsonify({
-        "character": character,
-        "spec": spec,
-        "modifier": modifier,
-        "advantage": adv,
-        "rolls": rolls,
-        "kept": kept,
-        "both": both,
-        "subtotal": subtotal,
-        "total": total,
-        "text": text,
-        "request_id": req_id or None,
-    }), 200
+    return jsonify(dict(result, request_id=req_id or None)), 200
 
 
 @app.route("/dice-request", methods=["POST"])
@@ -2330,6 +2342,7 @@ def dice_request():
                 "chars": set(trackable),
                 "meta": {"spec": spec, "modifier": modifier, "advantage": adv, "label": label, "dc": dc_val},
                 "started_at": time.time(),
+                "results": [],
             }
         _broadcast({"dice_pending": _dice_pending_snapshot()})
 
@@ -2358,21 +2371,24 @@ def dice_request():
 
 @app.route("/dice-request/<request_id>", methods=["GET"])
 def dice_request_status(request_id):
-    """Poll a dice request's completion state.
+    """Poll a dice request's completion state and the rolls made for it.
 
-    Returns 200 with {complete, pending, label, started_at}. A request that
-    never existed (or has already fully drained) reports complete=True with
-    an empty pending list — send.py --wait treats both identically.
+    Returns 200 with {complete, pending, results, label, started_at}. `results`
+    holds one entry per roll received so far, shaped like the
+    /player-input/dice response. A request that never existed (or was
+    cancelled) reports complete=True with empty pending and results lists.
     """
     if not _token_ok():
         return "Forbidden", 403
     with _dice_pending_lock:
         entry = _dice_pending.get(request_id)
         if entry is None or not entry["chars"]:
-            return jsonify({"complete": True, "pending": []}), 200
+            return jsonify({"complete": True, "pending": [],
+                            "results": _dice_done.get(request_id, [])}), 200
         return jsonify({
             "complete": False,
             "pending": sorted(entry["chars"]),
+            "results": entry["results"],
             "label": entry["meta"].get("label", ""),
             "started_at": entry["started_at"],
         }), 200
@@ -2380,13 +2396,18 @@ def dice_request_status(request_id):
 
 @app.route("/dice-request/<request_id>", methods=["DELETE"])
 def dice_request_cancel(request_id):
-    """Cancel a pending dice request (DM gave up waiting / moved on)."""
+    """Cancel a pending dice request (DM gave up waiting / moved on).
+
+    Returns 200 with {results}: the rolls the request got before the cancel,
+    so a roll that landed after the waiter's last poll is not lost.
+    """
     if not _token_ok():
         return "Forbidden", 403
     with _dice_pending_lock:
-        _dice_pending.pop(request_id, None)
+        entry = _dice_pending.pop(request_id, None)
+        results = list(entry["results"] if entry else _dice_done.get(request_id, []))
     _broadcast({"dice_pending": _dice_pending_snapshot(), "dice_request_cancelled": request_id})
-    return "", 204
+    return jsonify({"results": results}), 200
 
 
 @app.route("/character/<character>", methods=["GET"])
