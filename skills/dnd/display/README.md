@@ -107,7 +107,7 @@ to the sidebar on load.
 | Component | Role |
 |---|---|
 | `dnd-display-app.py` | Flask server — receives `send.py` POSTs, strips ANSI codes and pure CLI rows (box borders, spinner and prompt lines, cost bars, the model/plan banner), detects scene from keywords, pushes via SSE |
-| `autorun_wait.py` | Blocking wait for autorun mode — pure-python (TCC-safe), drives the turn loop between responses |
+| `autorun_wait.py` | Blocking wait for autorun mode — pure-python (TCC-safe), drives the turn loop between responses. One wait per display: a newer wait replaces the older one, which prints `[autorun] superseded by another DM loop` to stderr and exits 3 (for scripts; the DM's loop in SKILL.md goes by the line) |
 | `send.py` | Single pipeline for all display updates — narration, dice, NPC dialogue, stat changes, timed effects |
 | `push_stats.py` | Bulk stat pushes (party load, turn order, world time, factions); `--remove-player NAME` drops one card and leaves the others |
 | `check_input.py` | Drains the player input queue (autorun mode) — called at turn start |
@@ -257,6 +257,11 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 
 **Display won't start: the port is taken**
 - `app.log` shows `Address already in use`: another program holds 5001. Set `DND_DISPLAY_PORT` to a free port (see *Port* under Setup)
+
+**Autorun says `[autorun] superseded by another DM loop`**
+- A newer `autorun_wait.py` took over the display, and the players' actions now go to it.
+- From the wait the DM started most recently, it means a second DM session is attached to this display. Close one: two sessions that keep restarting their waits take turns taking player messages. Leave `autorun` in `state.md` alone, since both sessions read it; if the session you keep is the one whose wait stopped, ask its DM to restart the wait.
+- From an older wait of the same session (one moved to the background, or left running after an interrupt), it only means the DM's newer wait replaced it: nothing to do.
 
 **Browser shows certificate warning**
 - Only expected when started with `--tls`. Click "Advanced → Proceed" once; the browser will remember it.

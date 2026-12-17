@@ -31,6 +31,13 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   refused with 429. Audio now has its own bucket of 60 clips a minute per address, and 300 for the display machine
   itself: behind a tunnel or reverse proxy every remote phone arrives from there, and each clip is a paid Gemini call.
   The troubleshooting table now says that "TTS 429" is this limit, and that Gemini's own refusals show as "TTS 502".
+- **Two DM sessions on one display no longer take turns stealing player moves.** Each
+  `autorun_wait.py` writes a fresh id to `.autorun-session`, and an older wait gives up when a newer
+  one replaces it. It used to give up silently, exactly like a timeout, so its DM restarted it at once
+  and knocked the other session out in turn. A replaced wait now prints
+  `[autorun] superseded by another DM loop` to stderr and exits 3, and `SKILL.md` tells the DM to stop
+  the wait and tell the player instead of restarting it. A replaced wait also leaves the queued action
+  and the waiting indicator to the newer wait instead of taking the action or hiding the countdown.
 
 ## [2.9.0] — 2026-12-17 — Narration that stays on screen, settings that stick, and a date line that finally posts
 
