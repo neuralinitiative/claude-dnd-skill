@@ -57,6 +57,16 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   `prepared`. `build_supplemental.py` reads the object form in a character file and fetches nothing for a
   spell that has its own description.
 
+### Changed
+- **Quests and factions show as cards in the party sidebar.** Each row was cut off with an ellipsis at the
+  sidebar's width, and quests stayed in the order pushed, so a resolved quest sat between live ones. Each
+  quest and faction is now a card whose whole name wraps, with its status or standing as a coloured badge
+  and left rule. Threats come first, then active quests; resolved and failed quests fold under
+  **Resolved (n)**, which stays open across updates once opened. A quest or faction may carry an optional
+  `note` (a quest's next step), shown under the name; a standing such as `"Suspicious (since the dock fire)"`
+  or a status such as `"Resolved: bell returned"` keeps its colour and shows the rest as that note. The `/stats`
+  format is unchanged; the `push_stats.py --help` text and `SKILL-scripts.md` show the note.
+
 ### Fixed
 - **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute
   bucket as a device's own writes (`/player-input/stage`, `/player-input/ready`, the preference routes), so a phone
