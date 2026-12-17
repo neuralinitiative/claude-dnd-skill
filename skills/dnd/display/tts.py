@@ -238,11 +238,16 @@ def synthesize_strict(
     body_bytes = json.dumps(body).encode("utf-8")
 
     req = urllib.request.Request(
-        f"{GEMINI_TTS_URL}?key={key}",
+        GEMINI_TTS_URL,
         data=body_bytes,
         headers={"Content-Type": "application/json"},
         method="POST",
     )
+    # The key goes in a header, not in the URL as ?key=: URLs are written to
+    # proxy and server access logs and show up in error reports, while
+    # request headers normally are not logged. Unredirected, because urllib
+    # copies ordinary headers to wherever a 30x redirect points.
+    req.add_unredirected_header("x-goog-api-key", key)
 
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
