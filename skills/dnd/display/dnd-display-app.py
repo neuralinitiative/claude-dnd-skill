@@ -1142,7 +1142,9 @@ def _persist_log() -> None:
 # Every logged line gets an id that only grows: epoch milliseconds, or one more
 # than the last id when two lines land in the same millisecond or the clock was
 # set back. A page compares the replay's ids with the newest line it showed to
-# tell which ones it missed.
+# tell which ones it missed. Each line also keeps the time it was logged
+# (`ts`), which the id stops being once it runs ahead of the clock: the page
+# reads aloud only missed lines from the last few minutes.
 _last_log_id = 0
 
 
@@ -1169,18 +1171,23 @@ def _load_log() -> None:
 _load_log()
 
 
-def _append_log(entry: dict, payload: dict) -> None:
+def _append_log(entry: dict, payload: dict, tail: bool = True) -> None:
     """Add one line to the replay log and the session tail with its id, and
     send its live message (`payload`, same id) to every open page. Sent under
     the log lock, so lines go out in id order and none lands both in a
-    connecting page's replay and in its live queue (see /stream)."""
+    connecting page's replay and in its live queue (see /stream).
+    `tail=False` keeps it out of the session tail, which /dnd load replays
+    through send.py: for feed cards that are not part of the story."""
     global _last_log_id
     with _text_log_lock:
-        _last_log_id = max(int(_time.time() * 1000), _last_log_id + 1)
+        now = int(_time.time() * 1000)
+        _last_log_id = max(now, _last_log_id + 1)
         entry["id"] = payload["id"] = _last_log_id
+        entry["ts"] = now
         _text_log.append(entry)
-        with _tail_lock:   # in id order too: /dnd load replays the tail
-            _tail_buffer.append(entry)
+        if tail:
+            with _tail_lock:   # in id order too: /dnd load replays the tail
+                _tail_buffer.append(entry)
         _broadcast(payload)
 
 
@@ -1819,9 +1826,12 @@ def stats():
     _persist_stats()
     # Browsers merge incoming cards by name, so they are told which ones left.
     _broadcast({"stats": current, **({"players_removed": removed} if removed else {})})
-    # Broadcast any round-based effect expiries after the stats update
+    # Round-based effect expiries after the stats update, logged so their
+    # cards survive a reconnect's replay
     for evt in _effect_expire_events:
-        _broadcast({"effect_expired": evt})
+        _append_log({"effect_expired": evt}, {"effect_expired": evt}, tail=False)
+    if _effect_expire_events:
+        _persist_log()
 
     # Update expected player count for staged-input auto-trigger
     global _expected_count
@@ -1860,13 +1870,17 @@ def effects_expire():
                         p["concentration"] = None
                 else:
                     new_effects.append(e)
+            # Every open page posts here when its countdown ends: only the
+            # post that removed the effect makes a card.
+            if len(new_effects) < len(p.get("effects", [])):
+                expire_evt = {"owner": p["name"], "name": name, "was_concentration": was_conc}
             p["effects"] = new_effects
-            expire_evt = {"owner": p["name"], "name": name, "was_concentration": was_conc}
             break
         current = dict(_current_stats)
 
     if expire_evt:
-        _broadcast({"effect_expired": expire_evt})
+        _append_log({"effect_expired": expire_evt}, {"effect_expired": expire_evt}, tail=False)
+        _persist_log()
     _broadcast({"stats": current})
     _persist_stats()
     return "", 204
@@ -2759,7 +2773,9 @@ def stream():
         # change from here on arrives live.
         initial_scene = SCENES[_current_scene_name] | {"name": _current_scene_name}
         q.put_nowait({"scene": initial_scene})
-        q.put_nowait({"replay_batch": list(_text_log)[-200:]})
+        # With the server's clock, which times each line's `ts`.
+        q.put_nowait({"replay_batch": list(_text_log)[-200:],
+                      "now": int(_time.time() * 1000)})
 
     # Send current stats so the sidebar is populated immediately on (re)connect.
     with _stats_lock:

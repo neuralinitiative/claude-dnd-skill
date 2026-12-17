@@ -5304,18 +5304,18 @@ function renderXpBlock(xpData) {
 }
 
 // ── Replay batch (reconnect / session resume) ─────────────────────────
-// Returns the narration blocks (those with a play bar) of the items whose id
-// `missedIf(id)` accepts, each tagged with its id: what this page missed.
+// Returns the narration blocks (those with a play bar) of the logged items
+// `missedIf(item)` accepts, each tagged with its id: the ones to read aloud.
 // None when `missedIf` is null (a fresh page).
 function renderReplayBatch(items, missedIf) {
   // Every (re)connect replays the recent history, so the replay REPLACES the
   // feed. Appending it added another copy of the transcript per reconnect.
   _wipeFeedNow();
   flushNewBlock();
-  const starts = [];   // [index of the item's first block, item id]
+  const starts = [];   // [index of the item's first block, item]
   items.forEach(item => {
     if (!item) return;
-    starts.push([textContent.children.length, item.id]);
+    starts.push([textContent.children.length, item]);
     if (item.inspiration_award) {
       renderInspirationBlock(item.inspiration_award, item.reason || '');
       return;
@@ -5327,6 +5327,11 @@ function renderReplayBatch(items, missedIf) {
     if (item.milestone_spend) return;   // no feed block live either
     if (item.xp_award) {
       renderXpBlock(item.xp_award);
+      return;
+    }
+    if (item.effect_expired) {
+      const ev = item.effect_expired;
+      renderEffectExpiredBlock(ev.owner, ev.name, ev.was_concentration);
       return;
     }
     if (!item.text) return;
@@ -5357,12 +5362,12 @@ function renderReplayBatch(items, missedIf) {
   const missed = [];
   if (missedIf) {
     const blocks = [...textContent.children];
-    starts.forEach(([at, id], i) => {
-      if (typeof id !== 'number' || !missedIf(id)) return;
+    starts.forEach(([at, item], i) => {
+      if (typeof item.id !== 'number' || !missedIf(item)) return;
       const end = i + 1 < starts.length ? starts[i + 1][0] : blocks.length;
       blocks.slice(at, end).forEach(b => {
         if (!b.querySelector(':scope > .tts-bar')) return;
-        b.dataset.logId = id;
+        b.dataset.logId = item.id;
         missed.push(b);
       });
     });
@@ -7847,6 +7852,21 @@ function _feedMissedIf() {
                           ..._ttsCatchUp.map(b => Number(b.dataset.logId))]);
   return id => id > seen || unread.has(id);
 }
+// Each block a catch-up reads is a paid /tts call, and a phone that slept
+// through a long stretch would read all of it: read only the newest few, and
+// only those logged in the last few minutes. The older missed blocks stay on
+// screen, unread.
+const _CATCH_UP_MAX_BLOCKS = 5;
+const _CATCH_UP_WINDOW_MS  = 10 * 60 * 1000;
+// The missed lines a catch-up may read. Their age is the server's clock at
+// the replay (`now`) minus the time each line was logged (`ts`), not its id:
+// after a restart with the clock set back, ids go on from the log, one more
+// than the last, ahead of the clock. The server's clock, not the page's,
+// so a phone whose clock is off reads the same lines.
+function _catchUpIf(missedIf, now) {
+  if (!missedIf) return null;
+  return item => missedIf(item.id) && now - item.ts <= _CATCH_UP_WINDOW_MS;
+}
 
 function connect() {
   // Announce this client's bound character (phones only) so the server can tell
@@ -7961,10 +7981,10 @@ function connect() {
     if (payload.replay_batch) {
       let missed = [];
       _ttsSuppressAuto++;
-      try { missed = renderReplayBatch(payload.replay_batch, _feedMissedIf()); } finally { _ttsSuppressAuto--; }
+      try { missed = renderReplayBatch(payload.replay_batch, _catchUpIf(_feedMissedIf(), payload.now)); } finally { _ttsSuppressAuto--; }
       _feedSeenId = _feedSeenId || 0;   // a replay was shown: from now on, newer ids are news
       payload.replay_batch.forEach(item => _noteSeen(item && item.id));
-      _ttsReadInOrder(missed);
+      _ttsReadInOrder(missed.slice(-_CATCH_UP_MAX_BLOCKS));
     }
     _noteSeen(payload.id);
     if (payload.replay) {

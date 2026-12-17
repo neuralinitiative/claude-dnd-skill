@@ -32,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -42,9 +43,11 @@ NODE = shutil.which("node")
 
 #: The feed (typewriter and every block renderer), the TTS section that builds
 #: the play bar and Auto Narrate, and the SSE connection. Each ends where the
-#: next section starts.
+#: next section starts. The effect card's renderer lives with the sidebar's
+#: effect pills.
 _SLICES = {
     "feed": re.compile(r"// TYPEWRITER / TEXT RENDERING\n// ═+\n(.*?)\n// ═+\n// STATS SIDEBAR", re.S),
+    "effect card": re.compile(r"\n(function renderEffectExpiredBlock\(.*?\n\})\n", re.S),
     "tts": re.compile(r"\n(const _TTS_VOICES_MALE.*?)\n// ═+\n// THEME PICKER", re.S),
     "stream": re.compile(r"// SSE CONNECTION\n// ═+\n(.*?)\n// ── Input-only mode", re.S),
 }
@@ -211,13 +214,23 @@ const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(r =>
 
 // The server side of /stream: each EventSource the page opens is recorded;
 // send() delivers one SSE message on the newest, drop() makes it fail.
+// As the app does, a replay carries the server's clock (`now`) and each line
+// the time it was logged (`ts`); a line a test gives no time was logged a
+// minute before.
 const __streams = [];
 globalThis.EventSource = class {
   constructor(url) { this.url = url; this.closed = false; __streams.push(this); }
   close() { this.closed = true; }
 };
 const stream = () => __streams[__streams.length - 1];
-const send = payload => stream().onmessage({ data: JSON.stringify(payload) });
+const send = payload => {
+  if (payload.replay_batch) {
+    const now = payload.now === undefined ? Date.now() : payload.now;
+    const timed = i => (i && i.ts === undefined ? Object.assign({ ts: now - 60000 }, i) : i);
+    payload = Object.assign({}, payload, { now, replay_batch: payload.replay_batch.map(timed) });
+  }
+  stream().onmessage({ data: JSON.stringify(payload) });
+};
 const openStreams = () => __streams.filter(s => !s.closed).length;
 
 // What a reader sees: each narration / NPC block, its paragraphs, its ▶.
@@ -341,6 +354,14 @@ class _Display:
         r = c.getresponse()
         r.read()
         assert r.status < 300, (path, r.status)
+
+    def get(self, path):
+        c = self._conn()
+        c.request("GET", path)
+        r = c.getresponse()
+        body = r.read()
+        assert r.status == 200, (path, r.status)
+        return json.loads(body)
 
     def chunk(self, **body):
         """What send.py posts for one line."""
@@ -477,6 +498,23 @@ class ReplayIdTests(unittest.TestCase):
             nxt = d.stream()
             self.assertIn("scene", nxt())
             self.assertEqual(nxt().get("replay_batch"), [])
+
+    def test_the_replay_carries_the_server_clock_and_each_line_its_time(self):
+        """The page reads only missed lines from the last ten minutes, timed
+        on the server's clock. The id cannot time them: after a restart with
+        the clock set back it goes on from the log, ahead of the clock."""
+        ahead = 4102444800000   # 2100-01-01 in epoch ms
+        with _Display(log=[{"text": "The rain has not stopped since noon.", "id": ahead}]) as d:
+            start = time.time() * 1000
+            d.chunk(text="The innkeeper unbars the door.")
+            nxt = d.stream()
+            self.assertIn("scene", nxt())
+            msg = nxt()
+            end = time.time() * 1000
+        line = msg["replay_batch"][-1]
+        self.assertGreater(line["id"], ahead)
+        self.assertTrue(start - 1 <= line.get("ts", 0) <= end + 1, line)
+        self.assertTrue(line["ts"] <= msg.get("now", 0) <= end + 1, msg.get("now"))
 
 
 class ReconnectTests(unittest.TestCase):
@@ -914,6 +952,81 @@ class CatchUpTests(unittest.TestCase):
         """ % _HISTORY, before=_AUTO_NARRATE)
         self.assertEqual(r["read"], ["The innkeeper steps into the rain.", "The bolt stays shut."])
 
+
+class CatchUpCapTests(unittest.TestCase):
+    """Each block read is a paid /tts call, and a phone that sat in a pocket
+    would otherwise read the whole stretch on unlock: the catch-up reads at
+    most the five newest missed blocks, and only those from the last ten
+    minutes. The older missed blocks stay on screen, unread."""
+
+    def test_a_30_minute_sleep_reads_only_the_five_newest_missed_blocks(self):
+        """20 blocks missed, one every 90 s: the newest five, all from the
+        last ten minutes, are read, oldest first."""
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        stream().onerror(); advance(5000);
+        const now = Date.now();                 // the server's clock at the reconnect
+        const missed = Array.from({ length: 20 }, (_, i) => ({
+          text: 'Block ' + (i + 1) + '.', id: 5 + i, ts: now - (20 - i) * 90000 }));   // 30 min .. 90 s ago
+        send({ replay_batch: history.concat(missed), now });
+        for (let i = 0; i < 25; i++) { advance(1000); await settle(); endClip(); }
+        console.log(JSON.stringify({ read: ttsTexts, shown: feed().length }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(r["read"], ["Block 16.", "Block 17.", "Block 18.", "Block 19.", "Block 20."])
+        self.assertEqual(r["shown"], 3 + 20, "the unread missed blocks left the screen")
+
+    def test_missed_blocks_older_than_ten_minutes_are_not_read(self):
+        """Of 20 missed blocks only the last two are recent: only they are read."""
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        stream().onerror(); advance(5000);
+        const now = Date.now();
+        const ago = i => i < 18 ? (30 - i) * 60000 : (20 - i) * 120000;   // 30..13 min, then 4 and 2 min
+        const missed = Array.from({ length: 20 }, (_, i) => ({
+          text: 'Block ' + (i + 1) + '.', id: 5 + i, ts: now - ago(i) }));
+        send({ replay_batch: history.concat(missed), now });
+        for (let i = 0; i < 25; i++) { advance(1000); await settle(); endClip(); }
+        console.log(JSON.stringify({ read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(r["read"], ["Block 19.", "Block 20."])
+
+    def test_ids_ahead_of_the_clock_do_not_lift_the_ten_minute_limit(self):
+        """After a restart with the clock set back, ids go on from the log,
+        one more than the last: ahead of the clock, and no longer a time."""
+        r = _run("""
+        const ahead = 4102444800000;            // 2100-01-01 in epoch ms
+        const now = Date.now();
+        const history = [{ text: 'The rain has not stopped since noon.', id: ahead, ts: now - 40 * 60000 }];
+        send({ replay_batch: history, now });
+        stream().onerror(); advance(5000);
+        send({ replay_batch: history.concat([
+          { text: 'A lantern swings above the inn door.', id: ahead + 1, ts: now - 25 * 60000 },
+          { text: 'The innkeeper steps into the rain.', id: ahead + 2, ts: now - 60000 },
+        ]), now });
+        for (let i = 0; i < 4; i++) { advance(1000); await settle(); endClip(); }
+        console.log(JSON.stringify({ read: ttsTexts }));
+        """, before=_AUTO_NARRATE)
+        self.assertEqual(r["read"], ["The innkeeper steps into the rain."])
+
+    def test_a_phone_whose_clock_is_off_still_reads_the_last_ten_minutes(self):
+        """The ten minutes run on the server's clock, sent with the replay."""
+        r = _run("""
+        const history = %s;
+        const now = Date.now() - 3600000;       // the server's clock: the phone's is an hour ahead
+        send({ replay_batch: history, now });
+        stream().onerror(); advance(5000);
+        send({ replay_batch: history.concat([
+          { text: 'A bolt slides back.', id: 5, ts: now - 20 * 60000 },
+          { text: 'The innkeeper steps into the rain.', id: 6, ts: now - 60000 },
+        ]), now });
+        for (let i = 0; i < 4; i++) { advance(1000); await settle(); endClip(); }
+        console.log(JSON.stringify({ read: ttsTexts }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(r["read"], ["The innkeeper steps into the rain."])
+
+
 class ResumeTests(unittest.TestCase):
     """A sleeping phone's stream can look open and receive nothing, with no
     error event, so the page has to reopen it itself."""
@@ -970,6 +1083,82 @@ class ResumeTests(unittest.TestCase):
         console.log(JSON.stringify({ open: openStreams() }));
         """)
         self.assertEqual(r["open"], 1)
+
+
+
+class EffectCardTests(unittest.TestCase):
+    """The amber card for an effect that ends was only broadcast, never
+    logged, so a replay that rebuilds the feed dropped it."""
+
+    def test_an_effect_that_runs_out_is_kept_in_the_replay(self):
+        with _Display() as d:
+            d.post("/stats", {"players": [{"name": "Mira", "effects": [
+                {"name": "Bless", "duration_type": "rounds", "duration_remaining": 1, "concentration": True}]}]})
+            d.post("/stats", {"turn_order": {"current": "Mira", "order": ["Mira"]}})   # her turn: it ends
+            cards = [e for e in d.replay() if "effect_expired" in e]
+        self.assertEqual(len(cards), 1, cards)
+        self.assertEqual(cards[0]["effect_expired"],
+                         {"owner": "Mira", "name": "Bless", "was_concentration": True})
+        self.assertIsInstance(cards[0].get("id"), int)
+
+    def test_an_effect_card_stays_out_of_the_session_tail(self):
+        """/dnd load replays the tail through send.py, which has no flag for
+        the card: it would come back as narration, about a past session."""
+        with _Display() as d:
+            d.post("/stats", {"players": [{"name": "Mira", "effects": [
+                {"name": "Bless", "duration_type": "rounds", "duration_remaining": 1}]}]})
+            d.post("/stats", {"turn_order": {"current": "Mira", "order": ["Mira"]}})
+            health = d.get("/health")
+        self.assertEqual((health["text_log"], health["tail_buffer"]), (1, 0))
+
+    def test_effect_cards_leave_dm_help_its_ten_lines_of_scene(self):
+        """DM help gives the tutor the newest ten logged lines as the scene;
+        a card has no text and must not take one of those places."""
+        log = [{"text": f"Line {i}.", "id": i} for i in range(1, 11)]
+        log += [{"effect_expired": {"owner": "Mira", "name": n, "was_concentration": False}, "id": 10 + k}
+                for k, n in enumerate(["Bless", "Shield of Faith", "Hunter's Mark"], 1)]
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "text_log.json").write_text(json.dumps(log), encoding="utf-8")
+            saved_path = list(sys.path)
+            with mock.patch.dict(os.environ, {"DND_RUNTIME_DIR": tmp}):
+                try:
+                    spec = importlib.util.spec_from_file_location("_dm_help_under_test", DISPLAY / "dm_help.py")
+                    dm_help = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(dm_help)
+                finally:
+                    sys.path[:] = saved_path
+                self.assertTrue(pathlib.Path(dm_help.LOG_FILE).is_relative_to(tmp))
+                scene = dm_help.get_recent_display(10)
+        self.assertEqual(scene.count("[DM] Line"), 10, scene)
+
+    def test_two_pages_ending_the_same_countdown_leave_one_card(self):
+        """Every open page posts /effects/expire when its countdown reaches
+        zero; only the post that ended the effect makes a card."""
+        with _Display() as d:
+            d.post("/stats", {"players": [{"name": "Mira", "effects": [
+                {"name": "Bless", "duration_type": "minutes", "started_at": 0, "duration_seconds": 60}]}]})
+            d.post("/effects/expire", {"owner": "Mira", "name": "Bless"})   # the TV
+            d.post("/effects/expire", {"owner": "Mira", "name": "Bless"})   # a phone
+            cards = [e["effect_expired"] for e in d.replay() if "effect_expired" in e]
+        self.assertEqual(cards, [{"owner": "Mira", "name": "Bless", "was_concentration": False}])
+
+    def test_a_replayed_effect_card_is_shown_and_not_read(self):
+        r = _run("""
+        const history = %s;
+        send({ replay_batch: history });
+        stream().onerror(); advance(5000);
+        send({ replay_batch: history.concat([
+          { effect_expired: { owner: 'Mira', name: 'Bless', was_concentration: true }, id: 5 },
+          { text: 'The innkeeper steps into the rain.', id: 6 },
+        ]) });
+        for (let i = 0; i < 3; i++) { advance(1000); await settle(); endClip(); }
+        console.log(JSON.stringify({
+          cards: __feed.querySelectorAll('.effect-expired-block').map(b => b.textContent),
+          read: ttsTexts,
+        }));
+        """ % _HISTORY, before=_AUTO_NARRATE)
+        self.assertEqual(r["cards"], ["◈ Bless (Mira) — concentration ends"])
+        self.assertEqual(r["read"], ["The innkeeper steps into the rain."])
 
 
 if __name__ == "__main__":

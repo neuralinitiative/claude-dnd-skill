@@ -54,7 +54,11 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   any reveal or held block from before. With Auto Narrate on, a replay also asked `/tts` for every replayed block at
   once, and only the last one played. Every logged line now carries an `id` that only grows, and the page remembers
   the newest one it showed: a freshly opened page reads none of the replay, and a page that reconnects reads only
-  the narration that arrived while its stream was down, one block after another. `/stream` sends its replay even
+  the narration that arrived while its stream was down, one block after another: at most the 5 newest blocks, and only
+  those logged in the last 10 minutes, as each is a paid TTS call. Lines also keep the time they were logged, and the
+  replay carries the server's clock to measure it. Effect-expired cards are now logged too (not in the session tail,
+  and DM help doesn't count them as scene), so they survive the rebuild, and two pages whose countdowns end together
+  make one card. `/stream` sends its replay even
   when the log is empty, so a page that slept through a `/clear` drops the old feed. A phone that slept could keep a
   stream that looked open but received nothing, so the page now reopens it when it becomes visible after more than
   10 seconds hidden, on a back/forward-cache restore and when the network comes back. `/stream` also stops setting

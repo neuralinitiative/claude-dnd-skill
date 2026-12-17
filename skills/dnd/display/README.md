@@ -199,7 +199,7 @@ DNDEND
 
 Append `:conc` to mark as concentration — sets the concentration field and clears any previous concentration spell.
 
-When a round-based effect expires naturally (reaches 0 on turn advance), the display shows an amber expiry block in the feed. Time-based effects expire when the browser countdown hits zero and call `POST /effects/expire` automatically.
+When a round-based effect expires naturally (reaches 0 on turn advance), the display shows an amber expiry block in the feed. Time-based effects expire when the browser countdown hits zero and call `POST /effects/expire` automatically; the first page to call it makes the block. The block is kept in the replay log, so it survives a reconnect, but not in the session tail, so `/dnd load` does not bring it back.
 
 **Headless fallback:** if the display is not running, use `tracker.py effect start/end/tick` — effects persist in `tracker.json` and expiry warnings print to terminal.
 
@@ -256,7 +256,7 @@ The Sound Effects toggle in the top-right corner of the display enables/disables
 - Check the browser console for SSE connection errors
 
 **Phone stops receiving new narration after the screen locked**
-- The page reopens the stream by itself when it becomes visible after more than 10 seconds hidden, when it is restored from the back/forward cache, and when the network comes back; the replay then rebuilds the feed, and with Auto Narrate on the page reads the narration it missed, oldest first
+- The page reopens the stream by itself when it becomes visible after more than 10 seconds hidden, when it is restored from the back/forward cache, and when the network comes back; the replay then rebuilds the feed, and with Auto Narrate on the page reads the narration it missed, oldest first: at most the 5 newest blocks, and only those logged in the last 10 minutes (each block is a paid TTS call); older missed blocks stay on screen, unread
 - Reload the page only if new lines still don't arrive
 
 **Display won't start: the port is taken**
