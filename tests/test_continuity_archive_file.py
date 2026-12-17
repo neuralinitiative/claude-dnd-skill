@@ -601,6 +601,7 @@ class RuleTextTests(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         section = readme[readme.index("### Cold archive (opt-in)"):]
         self.assertIn("`(archive: S4, S9)`", section[: section.index("\n---")])
+        self.assertIn("`[[Name|alias]]`", section[: section.index("\n---")])
 
     def test_readme_documents_the_flag(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -773,6 +774,18 @@ class ArchiveTagTests(_Campaign):
         self.assertEqual(self.migrate("--check").returncode, 1)
         self.assertEqual(self.migrate("--yes").returncode, 0)
         self.assertIn("| Took names. (archive: S3) |", self.npcs())
+
+    def test_a_linked_alias_counts_as_a_mention(self):
+        # The entry says only "the ferryman" and "the reeve's boy", but links
+        # them; the link target names the row. The link text stays as written.
+        late = ("### Session 4 — 2026-01-22 — The crossing\n"
+                "- [[npcs/hesk-varlow#Debts|The ferryman]] wanted his coins back.\n"
+                "- [the reeve's boy](Pim%20Ochre.md) carried the rope.\n")
+        self.write_state(HEAD + "## Continuity Archive\n\n" + TAG_BODY + "\n" + late + TAIL)
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        self.assertIn("few words. (archive: S1, S2, S4) |", self.npcs())
+        self.assertIn("Swims like an otter. (archive: S4) |", self.npcs())
+        self.assertIn(late.strip(), (self.camp / "continuity-archive.md").read_text(encoding="utf-8"))
 
     def test_turning_it_off_removes_the_tags(self):
         (self.camp / "world.md").write_text(WORLD, encoding="utf-8")

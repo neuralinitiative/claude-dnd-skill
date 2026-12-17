@@ -50,6 +50,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 # Allow running directly from the scripts dir
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -563,12 +564,40 @@ def _session_texts(archive_text: str) -> dict[int, str]:
     return texts
 
 
+_WIKILINK_TARGET_RE = re.compile(r"\[\[([^\]|#]*)[^\]]*\]\]")
+_MDLINK_TARGET_RE = re.compile(r"\[[^\]]*\]\((?:<([^>]*)>|([^)\s]*))")
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[\s_-]+", " ", name).strip().casefold()
+
+
+def _link_targets(text: str) -> set[str]:
+    """What the entry's links point at, normalised like _norm: the target of
+    `[[target|alias]]` or `[[target#heading]]` before any `|` or `#`, and a
+    markdown link's target, as a file name without folder or `.md`. A linked
+    alias ("the ferryman") then still names the row the link points to."""
+    found = [m.group(1) for m in _WIKILINK_TARGET_RE.finditer(text)]
+    found += [(m.group(1) or m.group(2) or "").split("#", 1)[0]
+              for m in _MDLINK_TARGET_RE.finditer(text)]
+    targets = set()
+    for target in found:
+        target = unquote(target.strip().rstrip("\\")).replace("\\", "/").rsplit("/", 1)[-1]
+        if target.lower().endswith(".md"):
+            target = target[:-3]
+        targets.add(_norm(target))
+    return targets - {""}
+
+
 def _mentions(name: str, texts: dict[int, str]) -> set[int]:
-    """Sessions whose entry names `name`: whole words, any case."""
+    """Sessions whose entry names `name`: whole words, any case, or a link
+    whose target is the name."""
     names = [name] + ([name[4:]] if name.lower().startswith("the ") else [])
     pats = [re.compile(r"(?<!\w)" + re.escape(n) + r"(?!\w)", re.IGNORECASE)
             for n in names if len(n) >= 2]
-    return {s for s, text in texts.items() if any(p.search(text) for p in pats)}
+    keys = {_norm(n) for n in names}
+    return {s for s, text in texts.items()
+            if any(p.search(text) for p in pats) or keys & _link_targets(text)}
 
 
 def _retagged(name: str, text: str, texts: dict[int, str]) -> tuple[str, list[str]]:
