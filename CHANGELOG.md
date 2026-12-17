@@ -22,6 +22,11 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   model: a full id (`claude-opus-4-1-20250805`), `Claude Code v2.0.14`, a model with a point version (`Sonnet 4.5`),
   or a model followed by its plan (`Opus 4 · Claude Max`). A plan word never leads such a row, so a list row like
   `Professional · 2 gp/day` is narration too.
+- **Autorun confirms a pickup in localhost mode.** `autorun_wait.py` read the `.token` file that only
+  LAN mode writes, inside a `try/except` that swallowed the error, so in localhost mode it never sent
+  `POST /queue/consumed`: the display kept *⏳ Queued — fires on DM Enter* and the phone never showed
+  *✓ The DM has your move*. It now sends the token only when the file exists, as `send.py` and
+  `push_stats.py` already do.
 
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
