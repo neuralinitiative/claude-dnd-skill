@@ -87,6 +87,18 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   `/dm:dnd end` then failed on every healthy tail, and the backstop refused to write ("campaign dir not found") or
   wrote a tail the display never reads. Both scripts now resolve the folder as `scripts/paths.py` does, and the save,
   end and load steps name it with `paths.py campaign-dir <name>` instead of a hard-coded `~/.claude/dnd/campaigns/`.
+- **The date announcement never reached the display; `tracker.py`'s are gone.** `calendar.py` posts the new date
+  to the feed after `advance`, `rest`, `set` and `time` by piping it into `send.py --dice`, and `tracker.py` meant to
+  post a line whenever an effect, concentration, condition or death save changed. Both started `send.py` with
+  `subprocess.Popen(..., capture_output=True, timeout=3)`, keywords `Popen` does not take, so every call raised
+  `TypeError` before `send.py` ran, and a bare `except Exception` hid it. `calendar.py` now uses `subprocess.run` with
+  the same 3-second limit and catches only a failed start or the timeout (`OSError`, `SubprocessError`), so a
+  programming error shows instead of vanishing; a stopped or hung display still never fails the command.
+  `tracker.py`'s announcements are removed rather than fixed: the DM tracks enemies with it too, so they would post an
+  enemy's conditions and concentration to the players' feed, and its effect lines would repeat the DM's own
+  `send.py --effect-start` / `--effect-end` posts. Its terminal warnings and the condition list it pushes to the
+  sidebar are unchanged. The test that runs `calendar.py` points it at a stand-in display, so the suite doesn't post
+  into a running game.
 
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 

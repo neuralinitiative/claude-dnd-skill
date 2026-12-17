@@ -52,8 +52,7 @@ class _Base(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, {"DND_CAMPAIGN_ROOT": str(self.root)})
         self.env.start()
         # The display is not running; keep the tracker from spawning it.
-        self.quiet = [mock.patch.object(tracker, "_push_conditions", lambda *a, **k: None),
-                      mock.patch.object(tracker, "_send_announce", lambda *a, **k: None)]
+        self.quiet = [mock.patch.object(tracker, "_push_conditions", lambda *a, **k: None)]
         for q in self.quiet:
             q.start()
         self.out = mock.patch("sys.stdout", new_callable=lambda: __import__("io").StringIO())
@@ -226,7 +225,10 @@ class CalendarDrivesTheTrackerTests(unittest.TestCase):
 
     def test_calendar_rest_and_advance(self):
         with tempfile.TemporaryDirectory() as td:
-            env = dict(os.environ, DND_CAMPAIGN_ROOT=td)
+            # A skill folder with no display/: calendar.py's date line goes
+            # nowhere instead of into a running display.
+            env = dict(os.environ, DND_CAMPAIGN_ROOT=td,
+                       CLAUDE_SKILL_DIR=os.path.join(td, "no-display"))
             (pathlib.Path(td) / "campaigns" / CAMP).mkdir(parents=True)
 
             def run(script, *args):
