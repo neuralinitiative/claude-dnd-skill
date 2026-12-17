@@ -81,6 +81,12 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   without a final newline lost its last line; now only an empty last paragraph is dropped, also when the
   next block closes the narration. Since a narration and the NPC line after it are now both finished at
   once, a block whose audio arrives after another block has started no longer plays over it.
+- **With `DND_CAMPAIGN_ROOT` set, the save-time tail check always reported "MISSING".** The display writes the replay
+  tail to `<data root>/campaigns/<name>/session_tail.json`, but `verify_tail.sh` and `write_canonical_tail.py` built
+  the path by hand and skipped the `campaigns/` folder whenever the variable was set. The check at `/dm:dnd save` and
+  `/dm:dnd end` then failed on every healthy tail, and the backstop refused to write ("campaign dir not found") or
+  wrote a tail the display never reads. Both scripts now resolve the folder as `scripts/paths.py` does, and the save,
+  end and load steps name it with `paths.py campaign-dir <name>` instead of a hard-coded `~/.claude/dnd/campaigns/`.
 
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
