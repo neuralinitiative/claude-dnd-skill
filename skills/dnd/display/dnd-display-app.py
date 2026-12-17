@@ -169,6 +169,11 @@ _rate_buckets: dict[str, list] = {}
 _rate_lock = threading.Lock()
 _RATE_WINDOW = 60    # seconds
 _RATE_MAX    = 20    # requests per window per IP
+# A phone roll sent at once writes to the DM's input like a move, so it is
+# limited like one, in a bucket of its own so that rolling never refuses the
+# player's next move.
+_ROLL_RATE_MAX = 30
+_roll_rate_buckets: dict = {}
 
 
 def _rate_ok(ip: str, buckets: dict = _rate_buckets, limit: int = _RATE_MAX) -> bool:
@@ -394,6 +399,35 @@ def _staged_snapshot() -> dict:
     return {k: {"text": v["text"], "ready": v["ready"]} for k, v in _staged.items()}
 
 
+_queue_file_lock = threading.Lock()
+
+
+def _queue_append(content: str) -> None:
+    """Add lines to .input_queue, one entry per line.
+
+    Appending rather than overwriting keeps every entry that lands before the
+    DM drains the file: a phone roll and a typed action, or two fired actions.
+    The DM's loop takes the file as soon as it exists, so it never exists
+    without its lines: a new queue is written aside and moved into place, and
+    an existing one gets the lines in a single append. The lock keeps two
+    requests from writing at once and fusing their lines.
+    """
+    data = content.encode("utf-8")
+    with _queue_file_lock:
+        try:
+            fd = os.open(QUEUE_FILE, os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0))
+        except FileNotFoundError:
+            fresh = QUEUE_FILE + ".new"
+            with open(fresh, "wb") as f:
+                f.write(data)
+            os.replace(fresh, QUEUE_FILE)
+            return
+        try:
+            os.write(fd, (b"\n" if os.fstat(fd).st_size else b"") + data)
+        finally:
+            os.close(fd)
+
+
 def _check_auto_trigger() -> None:
     """Move staged-and-ready actions into the DM-gated queue file (.input_queue).
 
@@ -411,13 +445,13 @@ def _check_auto_trigger() -> None:
         if not (all_ready and enough):
             return
         char_names = list(_staged.keys())
-        lines      = [f'[{c}]: {e["text"]}' for c, e in _staged.items()]
-        content    = "\n".join(lines)
+        # Each move with the rolls its phone sent with it, rolls first.
+        lines      = [line for c, e in _staged.items()
+                      for line in _roll_lines(c, e.get("rolls", [])) + [f'[{c}]: {e["text"]}']]
         _staged.clear()
 
     try:
-        with open(QUEUE_FILE, "w", encoding="utf-8") as f:
-            f.write(content)
+        _queue_append("\n".join(lines))
     except Exception:
         char_names = []
 
@@ -2229,11 +2263,14 @@ def player_dice():
 
     Body: {"character": "Piper", "spec": "1d20", "modifier": 5,
            "advantage": "normal" | "advantage" | "disadvantage",
-           "label": "Stealth check"  (optional)}
+           "label": "Stealth check"  (optional),
+           "hold": true  (optional: the phone sends it with the next move)}
 
     Rolls server-side (secrets.randbelow → uniform, non-spoofable), broadcasts
     a dice-typed entry on the feed, and returns the result so the phone can
-    finish its slot-machine animation on the real value.
+    finish its slot-machine animation on the real value. A roll that answers
+    no pending /dice-request also goes to the DM's queue at once as
+    `[<Character>] (roll): <text>`.
     """
     if not _token_ok():
         return "Forbidden", 403
@@ -2243,8 +2280,19 @@ def player_dice():
     spec      = str(data.get("spec", "1d20")).strip().lower()
     modifier  = int(data.get("modifier", 0) or 0)
     adv       = str(data.get("advantage", "normal")).strip().lower()
-    label     = re.sub(r"[`\\$]", "", str(data.get("label", ""))[:60]).strip()
+    # The roll text can go into the DM's input (the queue, or a --dice-request
+    # --wait), so the label is cleaned exactly like a typed action's text.
+    label     = _sanitize_input(str(data.get("label", ""))[:60])
     req_id    = str(data.get("request_id", "")).strip()[:24]
+    # "Send with my next message": the phone keeps the roll and sends it with
+    # the player's next move (/player-input/stage "rolls"), so it isn't queued.
+    # A roll answering a dice request is never held: the DM is waiting for it.
+    hold      = data.get("hold") is True and not req_id
+    # The phone's name field is free text: use the party's spelling, matched in
+    # any case as a request roll is, so the roll reads and queues under it.
+    with _stats_lock:
+        known = {p["name"] for p in _current_stats.get("players", [])}
+    character = next((k for k in known if k.lower() == character.lower()), character)
 
     m = re.fullmatch(r"(\d{1,2})d(\d{1,3})", spec)
     if not m:
@@ -2326,6 +2374,25 @@ def player_dice():
                             _dice_done.pop(next(iter(_dice_done)))
     if pending_changed:
         _broadcast({"dice_pending": _dice_pending_snapshot()})
+
+    # A roll that answered a pending request already reaches the DM through
+    # the request's wait; any other roll goes to the DM's queue at once, where
+    # it wakes the autorun wait like a move. ("any" requests aren't tracked,
+    # so their rolls come this way.)
+    # It goes into the DM's input, so it passes the checks a typed action
+    # passes (the name too, or the wrapper drops the queue), and it is one
+    # party member's, never "Everybody": with no party pushed yet, nothing is
+    # queued. A device queues at most _ROLL_RATE_MAX rolls a minute. The roll
+    # is already on the feed, so a failed queue write must not turn it into an
+    # error on the phone.
+    member = bool(known) and _char_ok(character, known) and character != "Everybody"
+    if (not pending_changed and not hold and member
+            and _device_ok(request.headers.get("X-DND-Device", ""), request.remote_addr) == "approved"
+            and _rate_ok(request.remote_addr or "?", _roll_rate_buckets, _ROLL_RATE_MAX)):
+        try:
+            _queue_append(f"[{character}] (roll): {text}")
+        except OSError as e:
+            print(f"[dice] could not queue the roll for the DM: {e}", file=sys.stderr)
 
     return jsonify(dict(result, request_id=req_id or None)), 200
 
@@ -2540,11 +2607,31 @@ def device_deny():
     return "", 204
 
 
+_MOVE_ROLLS_MAX = 5     # the phone keeps its newest five
+# A roll's text as the display makes it is at most about 245 characters; a
+# held one is cut there, so its queue line stays within the wrapper's cap.
+_ROLL_TEXT_MAX = 250
+
+
+def _roll_lines(character: str, texts: list) -> list:
+    """Queue lines for the rolls a phone held and sent with a move.
+
+    A held roll is the phone's text, like the move itself: cleaned the same
+    way and not checked against the rolls the display made. It goes under
+    the move's character, never a name taken from the text.
+    """
+    cleaned = (_sanitize_input(t) for t in texts)
+    return [f"[{character}] (roll): {t}" for t in cleaned if t]
+
+
 @app.route("/player-input/stage", methods=["POST"])
 def stage_input():
     """Stage a player action for review. Broadcasts staged_inputs to all displays.
 
-    Body: {"character": "Mira", "text": "draws her rapier"}
+    Body: {"character": "Mira", "text": "draws her rapier",
+           "rolls": ["Mira rolls 1d20+5: [12] +5 = 17 — Stealth"]  (optional)}
+    "rolls" are the texts of rolls the phone held for this move ("Send with my
+    next message"); they reach the queue with it, just before the action.
     """
     if not _token_ok():
         return "Forbidden", 403
@@ -2573,11 +2660,21 @@ def stage_input():
     # In solo mode (1 expected player), skip the manual Ready step and auto-trigger.
     solo = (_expected_count == 1)
 
+    rolls = data.get("rolls") if isinstance(data.get("rolls"), list) else []
+    rolls = [t[:_ROLL_TEXT_MAX] for t in rolls[-_MOVE_ROLLS_MAX:]
+             if isinstance(t, str) and _sanitize_input(t)]
+
     with _staged_lock:
+        # The phone let go of the rolls it sent with a move this one replaces:
+        # they stay with the character's move.
+        # A resent move (a retry after a lost answer) doesn't repeat them.
+        kept = _staged.get(character, {}).get("rolls", [])
         _staged[character] = {
             "text":      text,
             "ready":     solo,
             "timestamp": _time.time(),
+            "rolls":     (kept + [t for t in rolls if t not in kept])[-_MOVE_ROLLS_MAX:],
+            "device":    device_id,   # where a withdrawn move's rolls go back to
         }
         snap = _staged_snapshot()
 
@@ -2631,6 +2728,8 @@ def unstage_input():
     """Remove a character's staged action (e.g. player wants to edit it).
 
     Body: {"character": "Mira"}
+    Returns {"rolls": [...]}: the texts of the rolls the phone sent with the
+    move, which the phone holds again for the next one.
     """
     if not _token_ok():
         return "Forbidden", 403
@@ -2643,11 +2742,14 @@ def unstage_input():
     character = str(data.get("character", ""))[:50].strip()
 
     with _staged_lock:
-        _staged.pop(character, None)
+        removed = _staged.pop(character, None) or {}
         snap = _staged_snapshot()
 
     _broadcast({"staged_inputs": snap})
-    return "", 204
+    # Its rolls go back to the phone that sent them, held again for its next
+    # move; withdrawn from another display, they'd go with someone else's.
+    back = removed.get("rolls", []) if removed.get("device") == device_id else []
+    return jsonify({"rolls": back}), 200
 
 
 @app.route("/player-input/skip", methods=["POST"])
@@ -2675,10 +2777,13 @@ def skip_input():
         return "Forbidden", 403
 
     with _staged_lock:
+        replaced = _staged.get(character, {})
         _staged[character] = {
             "text":      "skips their turn",
             "ready":     True,
             "timestamp": _time.time(),
+            "rolls":     replaced.get("rolls", []),   # as a replaced move's
+            "device":    replaced.get("device"),
         }
         snap = _staged_snapshot()
 
@@ -2714,18 +2819,21 @@ def submit_now():
     """
     if not _token_ok():
         return "Forbidden", 403
-    try:
-        content = open(QUEUE_FILE, encoding="utf-8").read()
-        os.unlink(QUEUE_FILE)
-    except FileNotFoundError:
-        return "No queue", 204
-    except Exception:
-        return "Error", 500
-    try:
-        with open(TRIGGER_FILE, "w", encoding="utf-8") as f:
-            f.write(content)
-    except Exception:
-        return "Error", 500
+    # Under the queue's lock, so no roll or move this process appends lands
+    # between the read and the unlink, in a file about to be deleted.
+    with _queue_file_lock:
+        try:
+            content = open(QUEUE_FILE, encoding="utf-8").read()
+            os.unlink(QUEUE_FILE)
+        except FileNotFoundError:
+            return "No queue", 204
+        except Exception:
+            return "Error", 500
+        try:
+            with open(TRIGGER_FILE, "w", encoding="utf-8") as f:
+                f.write(content)
+        except Exception:
+            return "Error", 500
     return "", 204
 
 

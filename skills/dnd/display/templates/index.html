@@ -2318,6 +2318,35 @@
     padding: 14px 16px;
   }
   #dice-pad #dp-roll:disabled { opacity: 0.5; }
+  #dice-pad #dp-hold-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    opacity: 0.8;
+  }
+  /* Rolls held for the next message, as chips above the Move box. */
+  #held-rolls { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+  #held-rolls:empty { display: none; }
+  #held-rolls .held-roll {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 2px 2px 8px;
+    border: 1px solid rgba(180,140,60,0.45);
+    border-radius: 10px;
+    font: 400 12px/1.4 ui-monospace, monospace;
+    color: #d8c694;
+  }
+  #held-rolls .held-roll button {
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 14px;
+    line-height: 1;
+    padding: 2px 6px;
+    cursor: pointer;
+  }
 
   /* Slot-machine reel */
   #dp-reel-wrap {
@@ -2729,6 +2758,7 @@
   }
   :root[data-theme="light"] .staged-char { color: rgba(70, 50, 18, 0.9); }
   :root[data-theme="light"] .staged-text { color: rgba(40, 28, 14, 0.85); }
+  :root[data-theme="light"] #held-rolls .held-roll { color: rgba(70, 50, 18, 0.9); border-color: rgba(140, 95, 20, 0.5); }
 
   /* Action buttons — dark plate + cream text for affordance against parchment */
   :root[data-theme="light"] #stage-btn,
@@ -3782,6 +3812,7 @@
     <div id="char-tabs" data-tab-section="move">
       <button class="char-tab active" data-char="Everybody">Everybody</button>
     </div>
+    <div id="held-rolls" data-tab-section="move"></div>
     <textarea id="player-input-text" rows="2" placeholder="Enter action or dialogue…" maxlength="500"
               data-tab-section="move"></textarea>
     <div id="input-footer" data-tab-section="move">
@@ -3822,6 +3853,9 @@
       <div class="dp-row">
         <input id="dp-label" type="text" maxlength="60" placeholder="Label (e.g. Stealth) — optional"
                autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false">
+      </div>
+      <div class="dp-row">
+        <label id="dp-hold-row"><input id="dp-hold" type="checkbox" checked> Send with my next message</label>
       </div>
       <div class="dp-row">
         <button id="dp-roll">Roll</button>
@@ -7460,10 +7494,84 @@ function _handleStagedInputs(data) {
   _renderStagedQueue(data);
 }
 
+// ── Held rolls: "Send with my next message" ─────────────────────────
+// With the dice pad's box ticked, a roll stays on the phone as a chip above
+// the Move box and goes with this phone's next message, in the move's own
+// request, so the DM reads the roll with the action it was for rather than a
+// turn about the roll alone. Unticked, a roll goes to the DM at once; a roll
+// the DM asked for (a dice request) always does, since the DM is waiting.
+// The box is remembered per browser in localStorage["dnd-roll-hold"]; the held
+// rolls per tab in sessionStorage["dnd-held-rolls"], so a phone that reloads
+// after sleeping keeps them and no other tab sends them too. Storage can throw
+// (blocked site data), which only loses the memory. The newest five are kept,
+// as the display takes no more with one move.
+const _HELD_ROLLS_MAX = 5;
+let _heldRolls = [];   // {text, shown}, oldest first
+try {
+  const saved = JSON.parse(sessionStorage.getItem('dnd-held-rolls') || '[]');
+  if (Array.isArray(saved)) {
+    _heldRolls = saved.filter(r => r && typeof r.text === 'string')
+      .map(r => ({ text: r.text, shown: String(r.shown || r.text) })).slice(-_HELD_ROLLS_MAX);
+  }
+} catch (_) {}
+const _holdBox = document.getElementById('dp-hold');
+if (_holdBox) {
+  try {
+    const saved = localStorage.getItem('dnd-roll-hold');
+    if (saved !== null) _holdBox.checked = saved === '1';
+  } catch (_) {}
+  _holdBox.addEventListener('change', () => {
+    try { localStorage.setItem('dnd-roll-hold', _holdBox.checked ? '1' : '0'); } catch (_) {}
+  });
+}
+function _rollHoldOn() { return !!(_holdBox && _holdBox.checked); }
+// A chip's label, from the roll's text ("Mira rolls 1d20+5: [12] +5 = 17 —
+// Stealth" → "d20+5 = 17 Stealth"), the same for a new roll and a returned one.
+function _rollShown(text) {
+  const m = / rolls (\d+d\d+)([+-]\d+)?: .*? = (-?\d+)(?: — (.*))?$/.exec(text);
+  return m ? `${m[1].replace(/^1d/, 'd')}${m[2] || ''} = ${m[3]}${m[4] ? ' ' + m[4] : ''}` : text;
+}
+function _holdRoll(result) {
+  _heldRolls = _heldRolls.concat([{ text: result.text, shown: _rollShown(result.text) }]).slice(-_HELD_ROLLS_MAX);
+  _renderHeldRolls();
+}
+// A withdrawn move's rolls, as the display hands them back: chips again.
+function _restoreHeldRolls(texts) {
+  const back = (Array.isArray(texts) ? texts : []).map(t => String(t))
+    .map(text => ({ text, shown: _rollShown(text) }));
+  _heldRolls = back.concat(_heldRolls).slice(-_HELD_ROLLS_MAX);
+  _renderHeldRolls();
+}
+function _dropHeldRolls(gone) {
+  _heldRolls = _heldRolls.filter(r => !gone.includes(r));
+  _renderHeldRolls();
+}
+function _renderHeldRolls() {
+  try { sessionStorage.setItem('dnd-held-rolls', JSON.stringify(_heldRolls)); } catch (_) {}
+  const box = document.getElementById('held-rolls');
+  if (!box) return;
+  box.textContent = '';
+  _heldRolls.forEach(r => {
+    const chip = document.createElement('span');
+    chip.className = 'held-roll';
+    chip.title = r.text;
+    chip.textContent = r.shown;
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.textContent = '×';
+    x.setAttribute('aria-label', 'Remove this roll');
+    x.addEventListener('click', () => _dropHeldRolls([r]));
+    chip.appendChild(x);
+    box.appendChild(chip);
+  });
+}
+_renderHeldRolls();
+
 // ── Stage an action ───────────────────────────────────────────────
 async function _stageAction() {
   const text = _inputText.value.trim();
   if (!text) return;
+  const rolls = _heldRolls.slice();   // held rolls go with this message
   _stageBtn.disabled = true;
   _stageBtn.textContent = '…';
   _setPhoneStatus('sending');
@@ -7480,7 +7588,7 @@ async function _stageAction() {
       const res = await fetch('/player-input/stage', {
         method: 'POST',
         headers: _authHeaders(),
-        body: JSON.stringify({ character: _selectedChar, text }),
+        body: JSON.stringify({ character: _selectedChar, text, rolls: rolls.map(r => r.text) }),
       });
       _lastStatus = res.status;
       if (res.status === 202) {
@@ -7493,6 +7601,7 @@ async function _stageAction() {
       if (res.ok) {
         localStorage.removeItem('dnd_staged_input');
         localStorage.removeItem('dnd_awaiting_approval');
+        _dropHeldRolls(rolls);
         _inputText.value = '';
         _toggleReady(_selectedChar);   // one-tap: staging immediately sends to the DM
         _setPhoneStatus('sent');
@@ -7535,11 +7644,12 @@ async function _toggleReady(char) {
 // ── Remove a staged entry ────────────────────────────────────────
 async function _unstageAction(char) {
   try {
-    await fetch('/player-input/unstage', {
+    const res = await fetch('/player-input/unstage', {
       method: 'POST',
       headers: _authHeaders(),
       body: JSON.stringify({ character: char }),
     });
+    if (res.status === 200) _restoreHeldRolls((await res.json()).rolls);
   } catch (_) { /* silently ignore */ }
 }
 
@@ -8691,13 +8801,15 @@ function _initDicePad() {
     // Kick off spin animation immediately so the phone feels responsive,
     // then await the authoritative server roll.
     const spinPromise = spin(faces);
+    // Held for the next message unless the DM asked for this roll.
+    const hold = !_activeRequestId && _rollHoldOn();
     let result = null;
     try {
       const res = await fetch('/player-input/dice', {
         method: 'POST',
         headers: _authHeaders(),
         body: JSON.stringify({
-          character, spec, modifier: mod, advantage: adv, label,
+          character, spec, modifier: mod, advantage: adv, label, hold,
           request_id: _activeRequestId || undefined,
         }),
       });
@@ -8726,6 +8838,7 @@ function _initDicePad() {
                      ` &nbsp;→&nbsp; <span class="total">${result.total}</span>` +
                      (result.both ? ` &nbsp;<span style="opacity:.7">(${result.both.join(' / ')} ${result.advantage})</span>` : '');
     if (navigator.vibrate) navigator.vibrate(30);
+    if (hold) _holdRoll(result);
     rollBtn.classList.remove('pulse');
     if (boundEl) {
       // Clear the inline request line once the roll has been resolved.

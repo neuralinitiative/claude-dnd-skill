@@ -171,6 +171,25 @@ after `calendar.py` moves time, and a dice request made with `--wait` gives up a
   cancel is still printed. `--wait` exits 2 whenever a roll is missing, also when the request was cancelled
   elsewhere or lost in a display restart, where it used to report success. The default `--wait-timeout` is 100 s
   instead of 120 s: an agent's shell tool commonly stops a command at 120 s, before the wait could cancel.
+- **A roll made on a phone reaches the DM.** `/player-input/dice` put the roll on the display but not in
+  `.input_queue`, which is all `check_input.py` and `autorun_wait.py` read, so an unprompted roll never reached
+  the DM's turn loop. It now reaches it as `[<Char>] (roll): <text>`. The phone's dice pad has a **Send with my
+  next message** box, ticked by default and remembered per browser: ticked, the phone keeps the roll as a chip
+  above the Move box (the newest five, kept across a reload of that tab; the chip's × drops one) and sends it with that
+  player's next move, in the same request, so the DM gets the roll just before the action instead of a turn about
+  the roll alone. Unticked, the roll is queued at once, at most 30 a minute per device, in a bucket apart from
+  moves. A roll that answers a `--dice-request` always goes at once; one for a named request isn't queued, since
+  the DM gets it through the request. A held roll is the phone's text, like the move itself: the display cleans
+  it the same way and doesn't check it against the rolls it made, queues it under the move's character, and takes
+  five at most, each cut to 250 characters. A move replaced before it fires keeps its rolls, and one withdrawn (`/player-input/unstage`) from
+  the phone that sent it hands them back. Like a typed action, a roll sent at once is queued only for a party
+  member whose name passes a typed action's check (matched in any case, written with the party's spelling; none
+  before the party is pushed) and, with `DND_REQUIRE_APPROVAL=1`, from an approved device, and its label is
+  cleaned exactly like an action's text (no shell metacharacters, line breaks or bidi marks), where it is read,
+  so the feed and `--wait` results carry it too: `Stealth (DEX)` shows as `Stealth DEX`. The queue is appended to instead of
+  overwritten, so lines that land before the DM drains it are all kept, and the file never exists without its
+  lines: a new queue is written aside and moved into place. The PTY wrapper (`wrapper.py`) accepts a roll's line,
+  and past its caps keeps the newest contiguous run that fits instead of dropping the whole queue.
 
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
