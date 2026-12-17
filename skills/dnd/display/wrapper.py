@@ -21,7 +21,7 @@ internal data structures, and UI chrome onto the display.
 Security model (defence in depth):
   - Session gate: injection rejected if no active campaign file
   - Structural validation: every line must match [KnownCharacter]: text
-    (or [KnownCharacter] (roll): text / (requested roll): text, a phone roll)
+    (or [KnownCharacter] (roll): text, a roll made on a phone)
   - Character allowlist: name must be in loaded party stats
   - Printable ASCII only: all control chars and escape sequences stripped
   - Shell metacharacter strip: $ ` \\ ; | & > < ( ) [ ] { } !
@@ -125,10 +125,10 @@ _PRINTABLE    = re.compile(
 )
 _SHELL_CHARS  = re.compile(r'[$`\\;|&><()\[\]{}!]')  # no shell metacharacters
 _CHAR_NAME_RE = re.compile(r"^\w[\w '\-]{0,48}\w$|^\w{1,2}$", re.UNICODE)
-_ACTION_LINE  = re.compile(r"^\[([^\]]{1,50})\]( \((?:requested )?roll\))?:\s*(.{1,500})$")
+_ACTION_LINE  = re.compile(r"^\[([^\]]{1,50})\]( \(roll\))?:\s*(.{1,500})$")
 
 _MAX_LINES    = 8     # sanity cap on actions — no party this large exists
-_MAX_ROLLS    = 40    # roll lines: the display holds up to 5 unasked ones per character, 8 characters
+_MAX_ROLLS    = 40    # roll lines: a move brings up to 5, and there are up to 8 moves
 _MAX_LINE_LEN = 560   # [Name]: + 500 chars + slack
 _MAX_TOTAL    = 1500  # total cap on the action lines
 
@@ -171,7 +171,7 @@ def _sanitize(raw: str) -> str | None:
             return None  # structural violation — reject all
 
         char_name = m.group(1).strip()
-        marker    = m.group(2) or ""          # " (roll)" / " (requested roll)" on a roll's line
+        marker    = m.group(2) or ""          # " (roll)" on a roll's line
         action    = m.group(3).strip()
 
         if not _CHAR_NAME_RE.match(char_name):
