@@ -223,7 +223,7 @@ Every archived session adds a 3–5 bullet summary to `state.md → ## Continuit
 
 `/dm:dnd cold-archive on` trades some of that recall for a lighter load. The summaries move to `continuity-archive.md`, read only when a past event comes up, and `state.md` keeps one `### Session N — date — label` heading per archived session, so the DM still sees at load what the file holds and when to open it. Each NPC row in `npcs.md` and place in `world.md` that an entry names ends in `(archive: S4, S9)`, so the reminder sits where that NPC or place comes back into play. If entries link names (`[[Name]]` or `[[Name|alias]]`), the tags also catch aliases, and `migrate_continuity_archive.py <campaign> --check` names untagged NPC rows whose role an entry uses. The command writes `cold_archive: on` to `## Session Flags` and backs up `state.md` first. `/dm:dnd cold-archive off` moves the summaries back and removes the tags. Off is the default: a campaign that never turns it on plays exactly as before.
 
-For scale: in one long-running campaign, `state.md`, archive included, grew from about 20 KB to 129 KB in two weeks of play, and all of it is read at every load.
+For scale: in one long-running campaign, `state.md`, archive included, grew from about 20 KB to 129 KB in two weeks of play, and all of it is read at every load. The replay tests behind the index and the tags are in [`docs/research/cold-archive/`](docs/research/cold-archive/).
 
 ---
 
