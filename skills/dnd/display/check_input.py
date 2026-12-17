@@ -12,7 +12,8 @@ Output format (when non-empty):
   [CharName]: action text
   [CharName2]: action text
 
-One line per character. Same format as autorun_wait.py output.
+One line per character. Same format as autorun_wait.py output. A roll made
+on a phone without a DM request comes as `[CharName] (roll): <roll text>`.
 """
 import os
 import sys

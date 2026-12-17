@@ -61,11 +61,11 @@ def get_recent_display(n: int = 10) -> str:
         data = json.loads(LOG_FILE.read_text(encoding="utf-8", errors="replace"))
     except Exception:
         return ""
-    recent = data[-n:] if len(data) >= n else data
+    # Lines without text (an effect card) are not scene: leave them out
+    # before counting, so they don't take the scene's places.
+    recent = [item for item in data if isinstance(item, dict) and "text" in item][-n:]
     parts = []
     for item in recent:
-        if not isinstance(item, dict) or "text" not in item:
-            continue
         if item.get("tutor"):
             continue  # don't feed prior hints back as scene context
         text = item["text"].strip()

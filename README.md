@@ -74,6 +74,7 @@ If you're on Claude Code, you're in the right place.
 - <img src="skills/dnd/display/icons/location.png" height="18"> **17 scene types** — auto-detected from narration keywords — tavern, dungeon, ocean, crypt, arcane, glacier, and more
 - <img src="skills/dnd/display/icons/spellbook.png" height="18"> **Clickable character sheets** — tap any sidebar card to open a full character sheet modal (attacks, features, inventory); works on phones and tablets via LAN
 - <img src="skills/dnd/display/icons/spellbook.png" height="18"> **SRD spell/feature lookup** — click any spell or feature name in a character sheet to view its full description; bundled 5e dataset with supplemental entries for non-SRD content (Xanathar's, Tasha's, subclass features); wikidot fallback link shown for anything not in the local data
+- <img src="skills/dnd/display/icons/scroll.png" height="18"> **Player notes on each phone** — a Notes tab shows each player their own notes from the campaign's `journal/` folder, kept current while it is open; the DM writes in them only when asked, and anything inside `%% … %%` stays off the phones
 - <img src="skills/dnd/display/icons/crystal_ball.png" height="18"> **DM Help button** — click the ◈ button on the display for an on-demand contextual hint or warning; generated from the current scene without per-turn token overhead
 - <img src="skills/dnd/display/icons/potion.png" height="18"> **Tutor / learning mode** — enable per-session for automatic hint blocks after every scene, decision point, and roll; ideal for players new to D&D
 - <img src="skills/dnd/display/icons/chat.png" height="18"> **Spoken narration** — tap the speaker on any narration block to hear it read aloud. With a Google AI Studio key in `GEMINI_API_KEY` it uses Gemini TTS, and each clip is cached on disk so replaying a block makes no second request; without one it falls back to the browser's own speech synthesis, so narration audio works with no key, no account setup and no cost. The fallback is not necessarily offline — Chrome and Edge synthesize their best voices on the vendor's servers — but nothing is configured, billed, or sent to Gemini
@@ -204,6 +205,8 @@ Once loaded, type naturally — no `/dm:dnd` prefix needed. The DM interprets ev
 | `/dm:dnd autorun off` | Return to manual mode |
 | `/dm:dnd tutor on` | Enable tutor / learning mode for this session |
 | `/dm:dnd tutor off` | Disable tutor / learning mode |
+| `/dm:dnd cold-archive on` | Opt in: move the Continuity Archive out of `state.md` into a file read on demand, keeping one heading per session as an index (backs up `state.md` first) |
+| `/dm:dnd cold-archive off` | Move the archive back into `state.md`, where every load reads it (the default) |
 | `/dm:dnd data sync` | Rebuild bundled SRD dataset from upstream sources (only needed for new upstream content) |
 | `/dm:dnd data status` | Show current dataset record counts and upstream SHA |
 | `/dm:dnd update` | Pull latest skill changes from `origin/main` (refuses on dirty tree, fast-forward only) |
@@ -214,6 +217,14 @@ Once loaded, type naturally — no `/dm:dnd` prefix needed. The DM interprets ev
 | `/dm:dnd graph add-edge --from <id> --to <id> --type T --since N` | Record a relationship shift mid-session |
 | `/dm:dnd graph close-edge --id <id> --at-session N` | Mark an edge as ended (alliance broke, NPC moved away, etc.) |
 | `/dm:dnd graph extract [--last-session-only]` | Run a Haiku pass over session-log to propose new edges (review-then-apply) |
+
+### Cold archive (opt-in)
+
+Every archived session adds a 3–5 bullet summary to `state.md → ## Continuity Archive`, and `/dm:dnd load` reads `state.md` whole, so the load grows with the campaign. That is on purpose: it is the DM's long memory, why an NPC from session 4 can come back in session 20 and remember the party without anyone asking.
+
+`/dm:dnd cold-archive on` trades some of that recall for a lighter load. The summaries move to `continuity-archive.md`, read only when a past event comes up, and `state.md` keeps one `### Session N — date — label` heading per archived session, so the DM still sees at load what the file holds and when to open it. Each NPC row in `npcs.md` and place in `world.md` that an entry names is tagged `(archive: S4, S9)` (a place heading on the line below it), so the reminder sits where that NPC or place comes back into play. If entries link names (`[[Name]]` or `[[Name|alias]]`), the tags also catch aliases, and `migrate_continuity_archive.py <campaign> --check` names untagged NPC rows whose role an entry uses. The command writes `cold_archive: on` to `## Session Flags` and backs up `state.md` first. `/dm:dnd cold-archive off` moves the summaries back and removes the tags. Off is the default: a campaign that never turns it on plays exactly as before.
+
+For scale: in one long-running campaign, `state.md`, archive included, grew from about 20 KB to 129 KB in two weeks of play, and all of it is read at every load. The replay tests behind the index and the tags are in [`docs/research/cold-archive/`](docs/research/cold-archive/).
 
 ---
 
@@ -313,6 +324,8 @@ How a player's own d20s (attacks, checks, saves, death saves) get rolled is chos
 | **`auto`** | The DM rolls PC d20s openly with full math shown inline (`Piper — Perception: d20+5 = 18`), no waiting. Good for solo or fast play. |
 
 **Initiative is always DM-rolled** for every combatant (PCs and NPCs) regardless of mode, as are all NPC/monster rolls.
+
+**Rolls made on a phone** — a roll the DM asked for with `--dice-request` goes back to that request. A roll a player makes unprompted on the phone's dice pad reaches the DM as `[<Char>] (roll): …`. With **Send with my next message** ticked under the Roll button (the default, remembered per browser), the phone keeps the roll as a chip above the Move box, where the player can remove it, and sends it with their next message, so the DM gets the roll and the action in one turn; unticked, the roll goes at once. A roll the DM requested always goes at once. The DM asks what an unprompted roll was for if that isn't clear.
 
 **Per-player override** — a player can flip just their own character via the phone **Settings → Rolls** toggle. That POSTs to `/roll-pref`, and the DM honors a `[[<Char> roll mode: …]]` directive for that character, overriding the campaign default. Precedence: **per-character toggle > campaign `roll_mode`**.
 
@@ -660,6 +673,8 @@ If `sheet` is omitted, the modal still opens but shows only the stats visible in
 
 A phone opened as a character (`?char=<Name>`) also has a **Sheet** tab that shows that character's file from the campaign's `characters/` folder, word for word. The file is found under the name as given (`characters/Aldric Vane.md`) or its slug: `aldric-vane.md`, or `aldric_vane.md`, the name `npc_rename.py --type pc` gives it. The global roster (`~/.claude/dnd/characters/`) is the fallback. Keep anything that player must not read in `state.md → ## DM Notes`, not in their sheet.
 
+A **Notes** tab beside it shows that player's own notes: `journal/<name>-notes.md` in the campaign folder, found the same way (`journal/aldric-vane-notes.md`). It reads the file when opened and again every 20 seconds while it stays open, so a note the DM adds appears without a reload. The notes belong to the player; the DM writes in them only when that player asks, starting the file from `templates/character-notes.md`. The display serves only these fixed files from `journal/`, never anything else in the campaign folder, and strips any part inside an Obsidian comment (`%% … %%`) before the file leaves the machine (every `%%` starts or ends a hidden part, even inside code, so don't write `%%` in a journal file except to hide something). Notes never show on the shared screen, but any device that can open the display can read every character's notes, so secrets stay in `state.md` or a `dm/` folder.
+
 A speed pushed as a number is shown in feet (`30` → `30 ft`); a speed with its own unit (`"9 m"`, `"30 ft, fly 60 ft"`) is shown as written.
 
 Clicking a spell or feature name inside the sheet opens a description modal sourced from the bundled SRD dataset. Scaling progressions (e.g. Sneak Attack damage) automatically collapse to the character's current level. If a spell or feature isn't in the core SRD dataset, a link to the relevant page on D&D 5e Wiki is shown instead. To extend the local dataset with non-SRD content from a character file:
@@ -684,7 +699,7 @@ The sidebar:
 
 ### Replay Buffer
 
-The server buffers the last 60 text chunks to disk (`text_log.json`). Reconnecting browsers (Chromecast drop, tab refresh) replay the full session history automatically — no narration is lost.
+The server keeps the session's text log on disk (`text_log.json`) and replays its most recent 200 entries to every browser that connects or reconnects (Chromecast drop, tab refresh, a phone waking up), an empty replay when the log is empty. The replay replaces what the page was showing, so a reconnect never duplicates the transcript. Every entry carries an `id` that only grows, and the page remembers the newest one it showed: with Auto Narrate on, a freshly opened page reads none of the replay, and a page that reconnects reads the narration that arrived while its stream was down, one block after another, until new narration or a tap on a play button takes over. It reads at most the 5 newest missed blocks, and only those logged in the last 10 minutes, since each block is a paid TTS call; older missed blocks stay on screen, unread. A phone that slept or backgrounded the tab reopens the stream when it becomes visible again after more than 10 seconds, when the browser restores it from the back/forward cache, and when the network comes back.
 
 ---
 
@@ -831,10 +846,12 @@ ${CLAUDE_SKILL_DIR}/
 │       └── index.html        # Browser frontend
 └── templates/
     ├── character-sheet.md
+    ├── character-notes.md
     ├── state.md
     ├── world.md
     ├── npcs.md
-    └── session-log.md
+    ├── session-log.md
+    └── continuity-archive.md
 
 ~/.claude/dnd/campaigns/<name>/
 ├── state.md                  # Current location, party status, active quests, arc tracking
@@ -842,7 +859,10 @@ ${CLAUDE_SKILL_DIR}/
 ├── npcs.md                   # NPC index with stat blocks and attitudes
 ├── session-log.md            # Session history and recaps (last 2 sessions; older archived)
 ├── session-log-archive.md    # Full session history archive
+├── continuity-archive.md     # Only with cold_archive: on — archived session summaries, read on demand
 ├── session_tail.json         # Last session's display tail — replayed on load
+├── journal/                  # Player-visible: shown on the players' phones
+│   └── aldric-notes.md       # Aldric's own notes (Notes tab of Aldric's phone)
 └── characters/
     ├── Aldric.md
     └── Mira.md
