@@ -787,6 +787,25 @@ class ArchiveTagTests(_Campaign):
         self.assertIn("Swims like an otter. (archive: S4) |", self.npcs())
         self.assertIn(late.strip(), (self.camp / "continuity-archive.md").read_text(encoding="utf-8"))
 
+    def test_check_names_an_untagged_npc_whose_role_an_entry_uses(self):
+        # S4 says only "the gaunt pilgrim": no name, no link, so no tag. The
+        # check points at the row; it never writes.
+        late = ("### Session 4 — 2026-01-22 — The waystation\n"
+                "- The gaunt pilgrim sold Corin a ghoul's tooth; a spy watched from the door.\n")
+        self.write_state(HEAD + "## Continuity Archive\n\n" + TAG_BODY + "\n" + late + TAIL)
+        (self.camp / "npcs.md").write_text(NPCS + (
+            "| Sallow Penn | Pilgrim, relic-seller | independent | river roads | neutral | Gaunt. |\n"
+            "| Ivo Marr | Spy | the Company | Carrowmere | hostile | Never seen. |\n"), encoding="utf-8")
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        before = self.npcs()
+        r = self.migrate("--check")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "migrated"), r.stderr)
+        self.assertIn("Sallow Penn", r.stderr)
+        self.assertIn("'Pilgrim' (S4)", r.stderr)
+        self.assertNotIn("Ivo Marr", r.stderr)     # "Spy" is too short to tell
+        self.assertNotIn("Hesk Varlow", r.stderr)  # tagged already
+        self.assertEqual(self.npcs(), before)
+
     def test_turning_it_off_removes_the_tags(self):
         (self.camp / "world.md").write_text(WORLD, encoding="utf-8")
         self.assertEqual(self.migrate("--yes").returncode, 0)

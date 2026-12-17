@@ -642,6 +642,56 @@ def _tag_plan(rows: dict[Path, str],
     return changed, warnings
 
 
+# Words too common to tell one NPC from another, even at five letters.
+_ROLE_STOPWORDS = {
+    "about", "after", "among", "before", "elder", "former", "independent", "local",
+    "other", "secret", "secretly", "their", "there", "these", "those", "under",
+    "unknown", "where", "which", "while", "young",
+}
+
+
+def _role_terms(role: str) -> list[str]:
+    """What an entry might call the NPC instead of the name: each part of the
+    Role cell between commas, as a phrase when it has several words, or as
+    one word of five letters or more that is not a stopword."""
+    terms = []
+    for part in re.split(r"[,;/()]", _clean_name(role)):
+        part = part.strip()
+        if " " in part or (len(part) >= 5 and part.lower() not in _ROLE_STOPWORDS):
+            terms.append(part)
+    return terms
+
+
+def _alias_hints(npcs_text: str, texts: dict[int, str]) -> list[str]:
+    """One line for each untagged npcs.md row whose role an archived entry
+    uses: the entry probably means that NPC by another name, so the DM can
+    link the alias or tag the row. Reports only; nothing is written."""
+    lines = _keep_ends(npcs_text)
+    role_at = 2
+    for i, line in enumerate(lines[:-1]):
+        if line.lstrip().startswith("|") and _TABLE_RULE_RE.match(lines[i + 1]):
+            header = [_clean_name(c).lower() for c in re.split(r"(?<!\\)\|", line.strip())]
+            role_at = header.index("role") if "role" in header else 2
+            break
+    hints = []
+    for i, name in _npc_rows(lines):
+        body, _, tag = _split_row(lines[i], True)
+        if tag is not None:
+            continue
+        cells = re.split(r"(?<!\\)\|", body.strip())
+        found = []
+        for term in _role_terms(cells[role_at] if role_at < len(cells) else ""):
+            pat = re.compile(r"(?<!\w)" + re.escape(term) + r"(?!\w)", re.IGNORECASE)
+            hits = sorted(n for n, text in texts.items() if pat.search(text))
+            if hits:
+                found.append(f"'{term}' ({', '.join(f'S{n}' for n in hits)})")
+        if found:
+            hints.append(f"npcs.md: '{name}' has no archive tag, but entries use its role: "
+                         f"{', '.join(found)}. If that is {name}, link it in the entry "
+                         f"([[{name}|...]]) or add the session to the row by hand.")
+    return hints
+
+
 def _read(campaign: str):
     """(state.md path, archive path, state.md lines, archive text or None,
     {row file: text}), or an exit code after printing why.
@@ -721,7 +771,11 @@ def cmd_check(campaign: str) -> int:
     camp = state.parent
     rows = {camp / n: (camp / n).read_text(encoding="utf-8", errors="replace")
             for n in ROW_FILES if (camp / n).exists()}
-    tags, _ = _tag_plan(rows, new_archive if new_archive is not None else existing)
+    archive_text = new_archive if new_archive is not None else existing
+    tags, _ = _tag_plan(rows, archive_text)
+    npcs = camp / "npcs.md"
+    if archive_text is not None and npcs in rows:
+        _warn(_alias_hints(tags.get(npcs, rows[npcs]), _session_texts(archive_text)))
     if new_archive is not None or new_state != "".join(lines) or tags:
         print("needs-migration")
         return 1

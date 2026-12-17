@@ -51,7 +51,8 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   backs up `state.md` first and merges into an existing file instead of overwriting it; `/dm:dnd save` keeps the
   index current; turning it off moves the summaries back and keeps the file as a backup. New script
   `migrate_continuity_archive.py` (`--on`, `--off`, `--check`, `--yes`) and template
-  `templates/continuity-archive.md`; `campaign_search.py` searches the file by default (key `continuity`) and
+  `templates/continuity-archive.md`; `--check` also names untagged NPC rows whose role an entry uses, so the alias
+  can be linked. `campaign_search.py` searches the file by default (key `continuity`) and
   `npc_rename.py` renames in it. Off, nothing changes.
 
 ### Fixed
