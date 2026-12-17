@@ -27,6 +27,11 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   `POST /queue/consumed`: the display kept *⏳ Queued — fires on DM Enter* and the phone never showed
   *✓ The DM has your move*. It now sends the token only when the file exists, as `send.py` and
   `push_stats.py` already do.
+- **The world clock showed the sun at dawn and at night for a descriptive time.** The clock looked the
+  whole `time` string up in its icon table, so `"dawn, ~6am"` or `"night ~11pm"` fell back to the default
+  sun, although the sky canvas drew the right sky. The icon now follows the first word of the time that
+  names a time of day, wherever it stands and whatever punctuation surrounds it; `late` counts only on its
+  own, so `"late afternoon"` keeps the sun.
 
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
