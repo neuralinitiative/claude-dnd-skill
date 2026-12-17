@@ -24,10 +24,15 @@ if [[ -z "$CAMP" ]]; then
   exit 2
 fi
 
-# Resolve the campaign root the same way the Python side does.
-# DND_CAMPAIGN_ROOT env var > default ~/.claude/dnd/campaigns
-ROOT="${DND_CAMPAIGN_ROOT:-$HOME/.claude/dnd/campaigns}"
-TAIL="$ROOT/$CAMP/session_tail.json"
+# Resolve the campaign folder the way scripts/paths.py does, which is where
+# the display writes the tail: <data root>/campaigns/<name>/, where the data
+# root is DND_CAMPAIGN_ROOT (stripped, ~ expanded), or ~/.claude/dnd when it
+# is unset or blank. A value such as "~/dnd" from a settings.json env block
+# arrives unexpanded, so bash alone would look in a literal "~" folder.
+DATA_ROOT=$(python3 -c 'import os, pathlib
+r = os.environ.get("DND_CAMPAIGN_ROOT", "").strip()
+print(pathlib.Path(r).expanduser().resolve() if r else pathlib.Path("~/.claude/dnd").expanduser())')
+TAIL="$DATA_ROOT/campaigns/$CAMP/session_tail.json"
 
 if [[ ! -f "$TAIL" ]]; then
   echo "verify_tail.sh: $TAIL — MISSING"

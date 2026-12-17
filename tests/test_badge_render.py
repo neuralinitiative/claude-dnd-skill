@@ -15,6 +15,11 @@ and looking at the DOM, so that is what this does.
 Opt-in because it needs a browser and a running display:
 
     DISPLAY_RENDER_TESTS=1 python3 -m pytest tests/test_badge_render.py
+
+It clears and fills the display on DISPLAY_PORT (default 5001), so point that
+at a test display, not at a game. It reads DISPLAY_PORT rather than
+DND_DISPLAY_PORT: the suite sets DND_DISPLAY_PORT to an unused port for every
+test (tests/__init__.py), and the user's own value names the port a game runs on.
 """
 from __future__ import annotations
 
@@ -64,9 +69,11 @@ class BadgeRenderTests(unittest.TestCase):
         time.sleep(1)
         for args, _ in CASES:
             text, flags = args[0], args[1:]
+            # send.py follows DND_DISPLAY_PORT; give it the display this test reads.
             subprocess.run([sys.executable, str(cls.send_py), *flags],
                            input=text, capture_output=True, text=True,
-                           encoding="utf-8", cwd=str(ROOT))
+                           encoding="utf-8", cwd=str(ROOT),
+                           env={**os.environ, "DND_DISPLAY_PORT": PORT})
             time.sleep(1.2)
 
     def test_every_block_kind_renders_its_badge(self):
