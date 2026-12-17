@@ -42,10 +42,13 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   whatever `DND_DISPLAY_PORT` the user has set.
 - **Companions keep their own log.** A companion's memory of the session lived only in its subagent's
   conversation until the end of the session, so a session that broke off lost everything it had said and lived
-  since. The companion agent now ends every reply with a `LOG:` line in its own voice; the DM writes it the same
-  turn, with the real outcome of any attempt, to `companions/<Slug>-log.md`. At the next spawn the DM pastes back
-  everything after the last `— sheet updated` line, a broken-off session included, and the end-of-session journal
-  takes it in and moves that line. The DM adds nothing to a line (never the companion's private thoughts, never DM
+  since. The companion agent now ends every reply with a `LOG:` line in its own voice. The DM holds each line, with
+  the real outcome of any attempt, and writes the held lines to `companions/<Slug>-log.md` at the checkpoints the
+  skill already has: the continuity micro-save (scene boundaries, every several turns, and the autosave Stop hook's
+  prompt every `DND_AUTOSAVE_EVERY` turns), `/dm:dnd save` and `/dm:dnd end`. A turn pays no extra file write, and
+  a session that breaks off loses at most the turns since the last checkpoint. At the next spawn the DM pastes back
+  everything after the last `— sheet updated` line, plus any line still held, and the end-of-session journal takes
+  it in and moves that line. The DM adds nothing to a line (never the companion's private thoughts, never DM
   knowledge), and out-of-character `companion ask` replies are not logged.
 
 ### Fixed

@@ -79,9 +79,9 @@ one-line reason, and one updated `WANTS NEXT`.
 
 **Your log.** Every reply in the usual format ends with a `LOG:` line, written the way this character would keep
 a diary: plain, short, in their own words, only what *they* saw, did and felt (no rules, no numbers, nothing you
-only suspect stated as fact). Log what you said and tried; the DM decides how an attempt turns out. The DM writes
-each line word for word into your log the same turn, adding ` → outcome: …` when an attempt went otherwise, and
-pastes the recent part back to you whenever you are spawned again, after your sheet. Treat those lines as your
+only suspect stated as fact). Log what you said and tried; the DM decides how an attempt turns out. The DM keeps
+each line word for word for your log, adding ` → outcome: …` when an attempt went otherwise, and pastes the
+recent part back to you whenever you are spawned again, after your sheet. Treat those lines as your
 own memory: they happened as you wrote them, unless its `→ outcome:` or a briefing corrects it. When the DM asks
 you something out of character, answer `LOG: —`. `REMEMBER` stays the rarer line for your long-term journal;
 `LOG` is every turn.

@@ -11,14 +11,18 @@ since the last save is gone, and the next spawn starts from an older sheet.
 The fix is prose the DM and the agent follow:
 
   * the agent ends every reply with a `LOG:` line, in its own voice;
-  * the DM writes that line the same turn to the companion's own log file,
-    `companions/<Slug>-log.md`, and pastes the log back at the next spawn;
+  * the DM holds that line and writes it to the companion's own log file,
+    `companions/<Slug>-log.md`, at the checkpoints the skill already has
+    (the continuity micro-save and the autosave hook that prompts it,
+    `/dm:dnd save`, `/dm:dnd end`), so a turn pays no extra file write;
+  * the log, and any line still held, go back to the agent at the next spawn;
   * the end-of-session journal is distilled from the log as well.
 
 The guard is on that prose, and on the files and sections it writes to.
 """
 from __future__ import annotations
 
+import importlib.util
 import pathlib
 import re
 import unittest
@@ -71,11 +75,24 @@ class CompanionLogFileTests(unittest.TestCase):
         cls.procedure = _read(SKILL / "SKILL-companions.md")
         cls.agent_text = _flat(_read(AGENT))
 
-    def test_the_dm_writes_each_log_line_the_same_turn(self):
+    def test_the_dm_holds_each_log_line_until_a_checkpoint(self):
+        # A file write per companion on every turn, before the narration,
+        # slows every turn for the sake of the session that breaks off. The
+        # line waits in the DM's context for a checkpoint the skill already
+        # has; a broken-off session loses at most the turns since the last one.
         using = _flat(_section(self.procedure, "## Using the reply"))
         self.assertIn("**LOG**", using)
-        self.assertIn("**the same turn**", using)
+        self.assertIn("**hold it, don't write it this turn**", using)
+        self.assertIn("write every held line at the next checkpoint", using)
         self.assertIn("`companions/<Slug>-log.md`", using)
+        self.assertNotIn("the same turn", using)
+        self.assertNotIn("the same turn", self.agent_text)
+
+    def test_a_written_line_is_no_longer_held(self):
+        # Otherwise the next checkpoint writes it again, and a fresh spawn
+        # gets it twice: from the file and as a held line.
+        using = _flat(_section(self.procedure, "## Using the reply"))
+        self.assertIn("Once written, a line is no longer held", using)
 
     def test_load_reads_the_sheets_not_the_logs(self):
         # The logs are kept for good; reading them at every load would cost
@@ -113,8 +130,13 @@ class CompanionLogFileTests(unittest.TestCase):
         spawn = _flat(_section(self.procedure, "## Spawning and continuing"))
         # In the first spawn's prompt, right after the sheet...
         self.assertIn("the full companion sheet, its log after the last `— sheet updated` line", spawn)
-        # ...and in the fallback that spawns afresh for every call.
-        self.assertIn("sheet + its log after the last `— sheet updated` line + briefing", spawn)
+        # ...and in the fallback that spawns afresh for every call. Lines are
+        # held until a checkpoint, so the file alone would miss this
+        # session's last few turns: the held lines go in too.
+        self.assertIn("then the `LOG:` lines you still hold for it", spawn)
+        self.assertIn(
+            "sheet + its log after the last `— sheet updated` line + the lines you still hold + briefing",
+            spawn)
 
     def test_the_sheet_takes_in_the_log_and_marks_how_far(self):
         # Folding only "this session" would lose a session that broke off;
@@ -129,12 +151,52 @@ class CompanionLogFileTests(unittest.TestCase):
         # the last point where its log reaches the sheet.
         cmd = _flat(_section(self.procedure, "## `/dm:dnd companion"))
         self.assertIn("update the sheet from it and from the log as *At end of session* does", cmd)
+        # Held lines first, or the sheet folds a log missing its last turns.
+        self.assertIn("`dm`: first write any `LOG:` line you still hold for it, then send one last", cmd)
 
     def test_the_session_heading_says_where_its_number_comes_from(self):
         using = _flat(_section(self.procedure, "## Using the reply"))
         self.assertIn("`## Session <N>`", using)
         self.assertIn("`Session count` in `state.md`'s header", using)
         self.assertIn("**Session count:**", _read(SKILL / "templates" / "state.md"))
+
+
+class HeldLogCheckpointTests(unittest.TestCase):
+    """Each checkpoint the skill already has writes the held lines, by name,
+    so no line stays in the DM's context past it."""
+
+    HELD = "write every companion `LOG:` line you are holding to its log"
+
+    def test_the_continuity_micro_save_writes_the_held_lines(self):
+        # Scene boundaries and "every several turns" are this one rule.
+        skill = _read(SKILL / "SKILL.md")
+        autosave = skill[skill.index("**Continuity micro-save"):]
+        autosave = _flat(autosave[: autosave.index("\n\n")])
+        self.assertIn(self.HELD, autosave)
+
+    def test_the_autosave_hook_asks_for_the_held_lines(self):
+        # The opt-in Stop hook prompts the micro-save every DND_AUTOSAVE_EVERY
+        # turns with its own list of what to flush, and the DM works from that
+        # list, so the list names the held lines too.
+        script = SKILL / "scripts" / "autosave_checkpoint.py"
+        spec = importlib.util.spec_from_file_location("autosave_checkpoint", str(script))
+        hook = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hook)
+        _, reason = hook.decide({}, 0, every_n=1)
+        self.assertIn(self.HELD.replace("`", ""), reason)
+
+    def test_a_save_leaves_no_line_held(self):
+        # `/dm:dnd save` is also the first step of `/dm:dnd end`, and the only
+        # checkpoint when a table runs with `autosave: off`.
+        save = _flat(_section(_read(SKILL / "SKILL-commands.md"), "## `/dm:dnd save`"))
+        self.assertIn(self.HELD, save)
+        self.assertIn("No line stays held after a save", save)
+
+    def test_the_end_of_session_step_writes_what_is_still_held_first(self):
+        # `mode <name> dm` runs this step without a save before it; the sheet
+        # can only take in lines that reached the log.
+        end = _flat(_section(_read(SKILL / "SKILL-companions.md"), "## At end of session"))
+        self.assertIn("first write any `LOG:` line you still hold for it", end)
 
 
 class CampaignLayoutTests(unittest.TestCase):
