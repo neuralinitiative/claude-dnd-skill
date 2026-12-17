@@ -38,6 +38,8 @@ chmod 600 ~/.config/claude-dnd/tts.key
 
 The skill reads from this path automatically. If you'd rather use an environment variable, export `DND_TTS_KEY` (or `GEMINI_API_KEY`) instead and skip the key file — env vars take precedence.
 
+The key is sent to Google only in the `x-goog-api-key` request header, never in the URL, so it stays out of proxy and server access logs.
+
 ### 3. Verify
 
 From the skill base directory:
