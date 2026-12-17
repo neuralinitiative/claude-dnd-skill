@@ -11,6 +11,35 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 ## [Unreleased]
 
 ### Added
+- **Knowledge registry: NPCs only know what they have actually learned.** A new per-campaign `secrets.md`
+  (from `templates/secrets.md`) records who in the fiction knows each sensitive fact (and how and when they
+  learned it), who only suspects it, who must not learn it, and the **cover** everyone else perceives
+  (a disguise, a shapechange, an alias). A new script, `secret_registry.py brief --present <cast>`, prints
+  every secret that someone in the scene doesn't know, along with the cover they see. The DM runs it at load
+  and whenever a scene's cast changes, so the cover is in front of the DM when an NPC speaks. A new gate rule
+  in SKILL.md says that facts in the campaign files are DM knowledge, not world knowledge, and that a
+  disguised PC is perceived as they appear. The registry is updated live when a secret spreads and swept
+  at `/dm:dnd end` with an apply/pick/skip list. Companion briefings are filtered through it. PC secrets are
+  asked about at character creation and import. An existing campaign is offered the registry once; a decline is
+  kept as `secrets: off` in `## Session Flags`. New commands: `secret init | add | reveal | brief | list`.
+  The procedures live in `SKILL-secrets.md`, loaded only when a campaign uses the registry.
+
+### Fixed
+- **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute
+  bucket as a device's own writes (`/player-input/stage`, `/player-input/ready`, the preference routes), so a phone
+  that played twenty narration clips in a minute, or caught up on a scene with Auto Narrate, had its next move
+  refused with 429. Audio now has its own bucket of 60 clips a minute per address, and 300 for the display machine
+  itself: behind a tunnel or reverse proxy every remote phone arrives from there, and each clip is a paid Gemini call.
+  The troubleshooting table now says that "TTS 429" is this limit, and that Gemini's own refusals show as "TTS 502".
+
+## [2.9.0] — 2026-12-17 — Narration that stays on screen, settings that stick, and a date line that finally posts
+
+Thirteen fixes and small features from [@quave](https://github.com/quave) (Vlad Raevsky), most of them for the
+display companion, released together so an existing install updates once. Each one carries its own test. Nothing
+here changes how a campaign plays. The two differences a table will notice: 📅 date lines now appear in the feed
+after `calendar.py` moves time, and a dice request made with `--wait` gives up after 100 seconds instead of 120.
+
+### Added
 - **The display remembers its Type Speed.** The Settings column's Type Speed step (Normal / Fast / Instant) lived
   only in the open page, so every reload or Chromecast restart went back to Normal mid-session. Each browser now
   keeps its choice in `localStorage["dnd-type-speed"]`, like the theme and text size, and restores it when the
@@ -42,12 +71,6 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   whatever `DND_DISPLAY_PORT` the user has set.
 
 ### Fixed
-- **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute
-  bucket as a device's own writes (`/player-input/stage`, `/player-input/ready`, the preference routes), so a phone
-  that played twenty narration clips in a minute, or caught up on a scene with Auto Narrate, had its next move
-  refused with 429. Audio now has its own bucket of 60 clips a minute per address, and 300 for the display machine
-  itself: behind a tunnel or reverse proxy every remote phone arrives from there, and each clip is a paid Gemini call.
-  The troubleshooting table now says that "TTS 429" is this limit, and that Gemini's own refusals show as "TTS 502".
 - **The Gemini API key no longer travels in the request URL.** `tts.py` called
   `generateContent?key=<key>`, and a URL is what proxies and servers write to their access logs, so the key
   could leak wherever a request was logged. The key now goes in the `x-goog-api-key` header, which Gemini
