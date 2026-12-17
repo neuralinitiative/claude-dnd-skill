@@ -11,10 +11,10 @@ Designed to run as a Claude Code **Stop hook** (install with
 
   2. **Cadence checkpoint** (every Nth turn): emits a Stop-hook `block`
      decision whose `reason` instructs the DM to do a silent micro-save
-     (Live State Flags + new graph edges + session tail) *before* yielding the
-     turn — so a context compaction can never cost more than a few turns of
-     continuity. Keyed on turn count because the model cannot see its own
-     context-usage percentage.
+     (Live State Flags + new graph edges + held companion LOG lines + session
+     tail) *before* yielding the turn — so a context compaction can never cost
+     more than a few turns of continuity. Keyed on turn count because the
+     model cannot see its own context-usage percentage.
 
 The hook is a no-op (exit 0, no output) when:
   - no campaign is active (no runtime marker — e.g. a non-D&D Claude session),
@@ -45,8 +45,10 @@ ACTIVE_MARKER = "active-campaign.json"   # written by /dm:dnd load, under runtim
 CHECKPOINT_REASON = (
     "Continuity autosave checkpoint (turn cadence reached). Before finishing, "
     "silently update state.md → ## Live State Flags (cover, faction stances, "
-    "NPC dispositions), append any new relationships to the campaign graph, and "
-    "make sure the latest beats are captured in the session tail. Do not narrate "
+    "NPC dispositions), append any new relationships to the campaign graph, "
+    "write every companion LOG: line you are holding to its log "
+    "(companions/<Slug>-log.md), and make sure the latest beats are captured in "
+    "the session tail. Do not narrate "
     "this to the player and do not run a full /dm:dnd save (no session-log "
     "rewrite) — just flush the continuity anchors, then end your turn."
 )

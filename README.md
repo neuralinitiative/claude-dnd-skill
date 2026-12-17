@@ -35,7 +35,7 @@ It also manages a deep web of campaign data without overloading the LLM — cohe
 - **Imported modules** — a published book is kept as a lazily-loaded corpus, not inlined: the act/chapter tree, quest/location bank, and per-chapter source text load on demand, so a long module runs chapter by chapter without sitting whole in context
 - **Session history** — archived as continuity summaries, not raw transcripts; full campaign history available for reference without front-loading token weight
 - **Compaction resilience** — a compact Live State Flags block in `state.md` anchors faction stances, player cover, and NPC dispositions; re-read at any claim to keep world continuity grounded in source files rather than Claude's increasingly lossy impression of them
-- **Autosave** — continuity (state flags, relationship graph, session tail) is checkpointed behind the scenes at scene boundaries and on a turn cadence, so a context compaction never loses your place; toggle with `/dm:dnd autosave on|off`, with an optional Stop hook for a deterministic per-turn backstop
+- **Autosave** — continuity (state flags, relationship graph, session tail, companion logs) is checkpointed behind the scenes at scene boundaries and on a turn cadence, so a context compaction never loses your place; toggle with `/dm:dnd autosave on|off`, with an optional Stop hook for a deterministic per-turn backstop
 
 A campaign can run dozens of sessions deep — with coherent recall of past events, NPC attitudes, and long-tail consequences — without the context bloat that forces other implementations to summarize, forget, or reset.
 
@@ -346,7 +346,9 @@ An NPC who travels with the party is played by a dedicated **`companion` subagen
 subagent only ever sees the companion's own sheet and what the companion perceives in each scene — never the
 DM's secrets — so it can misjudge, object, pursue its own goals and surprise the table. The DM still rolls and
 decides every outcome. Each companion keeps an opinion of every PC and a journal of what mattered to it, both
-persisted in `campaigns/<name>/companions/<Name>.md` across sessions.
+persisted in `campaigns/<name>/companions/<Name>.md` across sessions, plus a per-turn log in its own words
+(`companions/<Name>-log.md`), written at each autosave checkpoint and save, so a session that breaks off loses at
+most its last few turns.
 
 ---
 

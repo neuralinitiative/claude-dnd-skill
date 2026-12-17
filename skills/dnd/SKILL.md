@@ -175,6 +175,7 @@ inside the plugin (so it survives updates/uninstalls):
 ```
 <DATA root>/campaigns/<name>/
   state.md / world.md / npcs.md / session-log.md / characters/<name>.md
+  companions/<name>-log.md ← each companion's own log: one line per turn, in its own words
   companions/<name>.md   ← one sheet per NPC travelling with the party (played by the `companion` subagent)
   secrets.md             ← knowledge registry: who in the fiction knows each secret (DM-only)
 <DATA root>/characters/
@@ -237,7 +238,7 @@ Once a campaign is loaded, stay in DM mode. Interpret all player messages as in-
 
   The constraint: one targeted Read per claim, not a full file reload. The player's trust in world continuity depends on accuracy; the session's momentum depends on not stalling to reload everything.
 
-- **Continuity micro-save (autosave).** Unless `state.md → ## Session Flags` has `autosave: off`, keep unsaved continuity near zero so a context compaction can never cost more than a turn or two. At each natural scene boundary — a location change, the end of combat, a major NPC reveal or disposition shift — and otherwise every several turns, *silently* flush the continuity anchors: update `## Live State Flags` in `state.md`, write each PC's current HP to their character sheet if it changed, bring `## Active Quests` up to date, append any new relationships to the campaign graph, and make sure recent beats are in the session tail. This is a lightweight write, **not** a full `/dm:dnd save` — do not rewrite `session-log.md`, do not narrate it, do not interrupt the scene. It is the same information a save captures, just kept current continuously instead of only at session end. If the optional autosave Stop hook is installed (`install_autosave_hook.py`), it will also prompt this flush on a turn cadence as a backstop — but do not wait for it; the scene-boundary habit is the primary mechanism.
+- **Continuity micro-save (autosave).** Unless `state.md → ## Session Flags` has `autosave: off`, keep unsaved continuity near zero so a context compaction can never cost more than a turn or two. At each natural scene boundary — a location change, the end of combat, a major NPC reveal or disposition shift — and otherwise every several turns, *silently* flush the continuity anchors: update `## Live State Flags` in `state.md`, write each PC's current HP to their character sheet if it changed, bring `## Active Quests` up to date, append any new relationships to the campaign graph, write every companion `LOG:` line you are holding to its log (`SKILL-companions.md` → *Using the reply*), and make sure recent beats are in the session tail. This is a lightweight write, **not** a full `/dm:dnd save` — do not rewrite `session-log.md`, do not narrate it, do not interrupt the scene. It is the same information a save captures, just kept current continuously instead of only at session end. If the optional autosave Stop hook is installed (`install_autosave_hook.py`), it will also prompt this flush on a turn cadence as a backstop — but do not wait for it; the scene-boundary habit is the primary mechanism.
 
 **Structured campaign arc steering** (when `state.md → ## Campaign Arc` has `type: structured`):
 

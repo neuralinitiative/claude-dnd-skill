@@ -23,6 +23,16 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   asked about at character creation and import. An existing campaign is offered the registry once; a decline is
   kept as `secrets: off` in `## Session Flags`. New commands: `secret init | add | reveal | brief | list`.
   The procedures live in `SKILL-secrets.md`, loaded only when a campaign uses the registry.
+- **Companions keep their own log.** A companion's memory of the session lived only in its subagent's
+  conversation until the end of the session, so a session that broke off lost everything it had said and lived
+  since. The companion agent now ends every reply with a `LOG:` line in its own voice. The DM holds each line, with
+  the real outcome of any attempt, and writes the held lines to `companions/<Slug>-log.md` at the checkpoints the
+  skill already has: the continuity micro-save (scene boundaries, every several turns, and the autosave Stop hook's
+  prompt every `DND_AUTOSAVE_EVERY` turns), `/dm:dnd save` and `/dm:dnd end`. A turn pays no extra file write, and
+  a session that breaks off loses at most the turns since the last checkpoint. At the next spawn the DM pastes back
+  everything after the last `— sheet updated` line, plus any line still held, and the end-of-session journal takes
+  it in and moves that line. The DM adds nothing to a line (never the companion's private thoughts, never DM
+  knowledge), and out-of-character `companion ask` replies are not logged.
 
 ### Fixed
 - **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute
