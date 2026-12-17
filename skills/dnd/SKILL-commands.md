@@ -23,7 +23,7 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
 2. **Ruleset selection (added 2026-05-08).** Ask: *"D&D 5e ruleset for this campaign? **2014** (SRD 5.1, default — full mechanics, classic Player's Handbook structure) or **2024** (SRD 5.2, weapon mastery + origin feats + background ASIs + revised exhaustion)?"* Default to `2014` if no answer or ambiguous. Write the chosen value to `state.md` header line as `**Ruleset:** 2014` or `**Ruleset:** 2024`.
 
    If 2024 was chosen: verify the dataset exists with `ls ${CLAUDE_SKILL_DIR}/data/dnd5e_srd_2024.json`. If missing, run `python3 ${CLAUDE_SKILL_DIR}/scripts/build_srd.py --ruleset 2024` (one-time, ~3 min). Until the dataset exists, lookup-based features will fall back to 2014.
-3. `mkdir -p ~/.claude/dnd/campaigns/<name>/characters`
+3. `mkdir -p ~/.claude/dnd/campaigns/<name>/characters ~/.claude/dnd/campaigns/<name>/journal` — `journal/` is player-visible (SKILL.md → *Player journal*); a player's notes file is created there the first time they ask for a note.
 4. Copy and populate templates from `${CLAUDE_SKILL_DIR}/templates/` — state.md, world.md, npcs.md, session-log.md. The state.md header keeps the `**Ruleset:**` field set in step 2.
 5. Ask: **party size** and **starting level**
 6. **Tone/Genre Wizard** — present all four in one message:
@@ -651,7 +651,7 @@ Opt-in NPC companions played by their own subagent. Full procedure: read `${CLAU
 Knowledge registry: who in the fiction knows each secret (`secrets.md`). Full procedure: read `${CLAUDE_SKILL_DIR}/SKILL-secrets.md`.
 
 ## `/dm:dnd npc rename "Old Name" <"New Name" | random> [flags]`
-Rename a character across an entire campaign — `npcs.md`, `npcs-full.md`, `state.md` (every section), `session-log.md`, `graph.json` (node + edges preserved), and `characters/<slug>.md` if `--type pc`. Backs up the campaign first.
+Rename a character across an entire campaign — `npcs.md`, `npcs-full.md`, `state.md` (every section), `session-log.md`, `graph.json` (node + edges preserved), and `characters/<slug>.md` if `--type pc`. The name is renamed inside the players' notes (`journal/*-notes.md`) too, and a PC's own notes file, `journal/<name>-notes.md`, moves to the new name with it, as `journal/<new-slug>-notes.md` (`--dry-run` lists the move); if notes are already kept under the new name, the old file stays and the script says so, so the two can be merged by hand. Backs up the campaign first.
 
 Maps to: `python3 ${CLAUDE_SKILL_DIR}/scripts/npc_rename.py --campaign <current> --old "..." --new "..." [flags]`. Use the currently loaded campaign by default; for explicit-campaign use, pass `--campaign <name>` directly.
 

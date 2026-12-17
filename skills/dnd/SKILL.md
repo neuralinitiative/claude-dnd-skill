@@ -174,6 +174,7 @@ inside the plugin (so it survives updates/uninstalls):
 
 ```
 <DATA root>/campaigns/<name>/
+  journal/<character>-notes.md ← player-visible: each player's notes, on their phone (see Player journal)
   state.md / world.md / npcs.md / session-log.md / characters/<name>.md
   continuity-archive.md  ← only with cold_archive: on; archived session summaries, read on demand
   companions/<name>-log.md ← each companion's own log: one line per turn, in its own words
@@ -185,6 +186,16 @@ inside the plugin (so it survives updates/uninstalls):
 
 Resolve `~` to the user's home directory. Scripts locate both roots via
 `scripts/paths.py` (`skill_root()` for code, `DND_CAMPAIGN_ROOT` for data).
+
+---
+
+## Player journal
+
+`journal/` in the campaign folder is **player-visible**: the display shows its files on the players' phones. Hidden prep (NPC secrets, unmet characters, future encounters, hidden numbers, DM reasoning) never goes in `journal/`: keep it in `state.md`, `world.md`, `npcs-full.md` or a `dm/` folder. Every character sheet in `characters/` can be read on any phone too, so a secret never goes in a sheet either.
+
+- **A hidden part of a visible file** goes inside an Obsidian comment, `%% … %%`, inline or across lines. The display strips it before the file leaves the machine, and Obsidian's reading view hides it too. An unclosed `%%` hides the rest of the file. Every `%%` starts or ends a hidden part, even inside code, so don't write `%%` in a journal file except to hide something.
+- **Each player's notes** are `journal/<character>-notes.md`, named with the character's slug (`Ann Lee` → `journal/ann-lee-notes.md`), shown on the Notes tab of the phone opened as that character. The file is the player's own: write in it only when that player asks, and only what they ask for. The first time, create it from `${CLAUDE_SKILL_DIR}/templates/character-notes.md`.
+- **Notes are visible to the table.** Any device that can open the display can read every character's notes, so a secret about a PC goes in `dm/` or `state.md → ## DM Notes`, or inside `%% … %%`, never in the notes as plain text.
 
 ---
 

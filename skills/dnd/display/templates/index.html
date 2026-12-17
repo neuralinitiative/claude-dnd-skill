@@ -2117,73 +2117,93 @@
     text-align: center;
     padding: 8px 0;
   }
-  body.input-only #cp-body { width: 100%; }
-  body.input-only #cp-body h1 {
+  /* Markdown from _renderMarkdown, in the Sheet and the Notes panes alike. */
+  body.input-only #cp-body,
+  body.input-only #np-body { width: 100%; }
+  body.input-only #cp-body h1,
+  body.input-only #np-body h1 {
     color: #f4e2a8;
     font: 800 22px/1.2 ui-monospace, monospace;
     margin: 0 0 6px;
     border-bottom: 1px solid rgba(180,140,60,0.35);
     padding-bottom: 6px;
   }
-  body.input-only #cp-body h2 {
+  body.input-only #cp-body h2,
+  body.input-only #np-body h2 {
     color: #ffd98a;
     font: 700 17px/1.3 ui-monospace, monospace;
     margin: 20px 0 6px;
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
-  body.input-only #cp-body h3 {
+  body.input-only #cp-body h3,
+  body.input-only #np-body h3 {
     color: #d8c694;
     font: 700 15px/1.3 ui-monospace, monospace;
     margin: 14px 0 4px;
   }
-  body.input-only #cp-body p {
+  body.input-only #cp-body p,
+  body.input-only #np-body p {
     margin: 4px 0 10px;
     color: #c2b48a;
   }
-  body.input-only #cp-body strong { color: #f4e2a8; font-weight: 700; }
-  body.input-only #cp-body em     { color: #b8a26a; font-style: italic; }
-  body.input-only #cp-body ul {
+  body.input-only #cp-body strong,
+  body.input-only #np-body strong { color: #f4e2a8; font-weight: 700; }
+  body.input-only #cp-body em,
+  body.input-only #np-body em { color: #b8a26a; font-style: italic; }
+  body.input-only #cp-body ul,
+  body.input-only #np-body ul {
     list-style: none;
     padding-left: 0;
     margin: 4px 0 10px;
   }
-  body.input-only #cp-body li {
+  body.input-only #cp-body li,
+  body.input-only #np-body li {
     padding: 3px 0 3px 14px;
     position: relative;
   }
-  body.input-only #cp-body li::before {
+  body.input-only #cp-body li::before,
+  body.input-only #np-body li::before {
     content: '•';
     color: rgba(180,140,60,0.7);
     position: absolute;
     left: 2px;
     top: 3px;
   }
-  body.input-only #cp-body table {
+  body.input-only #cp-body table,
+  body.input-only #np-body table {
     width: 100%;
     border-collapse: collapse;
     margin: 6px 0 14px;
     font-size: 13px;
   }
   body.input-only #cp-body th,
-  body.input-only #cp-body td {
+  body.input-only #np-body th,
+  body.input-only #cp-body td,
+  body.input-only #np-body td {
     border: 1px solid rgba(180,140,60,0.25);
     padding: 6px 8px;
     text-align: left;
     color: #c2b48a;
   }
-  body.input-only #cp-body th {
+  body.input-only #cp-body th,
+  body.input-only #np-body th {
     background: rgba(180,140,60,0.12);
     color: #f4e2a8;
     font-weight: 700;
   }
-  body.input-only #cp-body tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
+  body.input-only #cp-body tr:nth-child(even) td,
+  body.input-only #np-body tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
   /* Numbered lists and quotes from _renderMarkdown. The bullet glyph above is
      for <ul> items; an <ol> item shows its number instead. */
-  body.input-only #cp-body ol { padding-left: 22px; margin: 4px 0 10px; }
-  body.input-only #cp-body ol > li { padding-left: 2px; }
-  body.input-only #cp-body ol > li::before { content: none; }
-  body.input-only #cp-body blockquote {
+  body.input-only #cp-body ol,
+  body.input-only #np-body ol { padding-left: 22px; margin: 4px 0 10px; }
+  body.input-only #cp-body ol > li,
+  body.input-only #np-body ol > li { padding-left: 2px; }
+  body.input-only #cp-body ol > li::before,
+  body.input-only #np-body ol > li::before { content: none; }
+  body.input-only #cp-body blockquote,
+  body.input-only #np-body blockquote {
     margin: 8px 0 12px;
     padding: 6px 12px;
     border-left: 3px solid rgba(180,140,60,0.55);
@@ -3639,6 +3659,47 @@
   body.input-only #phone-status.ps-sending{ opacity:.8; }
   body.input-only #phone-status.ps-resolving{ color:var(--e-accent, #FF7A2D); }
 </style>
+<style id="journal-notes">
+  /* Notes tab (phone only): the phone's own character's notes, laid out like
+     the Sheet pane, whose markdown styles it shares. Every other tab section
+     hides while it is open; the shared TV screen never shows it. */
+  #notes-pane { display: none; }
+  body.input-only #input-body[data-active-tab="notes"] [data-tab-section]:not([data-tab-section="notes"]) {
+    display: none !important;
+  }
+  body.input-only #input-body[data-active-tab="notes"] #notes-pane {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    padding: 12px 14px 24px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    color: #d8c694;
+    font: 400 14px/1.5 ui-monospace, monospace;
+  }
+  body.input-only #np-status {
+    color: rgba(180,140,60,0.5);
+    font-style: italic;
+    text-align: center;
+    padding: 8px 0;
+  }
+  body.input-only #np-status:empty { display: none; }
+  /* Four tabs share the bar. It stops short of the fixed ⚙ button
+     (#phone-settings: 42px wide, 10px from the edge) so no label sits under
+     it, and a tab may shrink below its label rather than push the bar off
+     the screen. */
+  body.input-only #dp-tabs { padding-right: calc(env(safe-area-inset-right) + 42px); }
+  body.input-only .dp-tab { min-width: 0; }
+  /* Editorial's Syne capitals are wide: size them to the screen so all four
+     fit from a 360px phone up. */
+  :root[data-skin="editorial"] body.input-only .dp-tab {
+    flex: 1 1 auto;
+    padding-left: 4px;
+    padding-right: 4px;
+    font-size: min(13px, 3.1vw);
+    letter-spacing: .06em;
+  }
+</style>
 </head>
 <body>
 
@@ -3805,6 +3866,7 @@
       <button class="dp-tab active" data-tab="move" type="button">Move</button>
       <button class="dp-tab"        data-tab="roll" type="button">Roll</button>
       <button class="dp-tab"        data-tab="character" type="button">Sheet</button>
+      <button class="dp-tab"        data-tab="notes" type="button">Notes</button>
     </div>
     <div id="phone-status" data-tab-section="move"></div>
     <div id="staged-queue" data-tab-section="move"></div>
@@ -3865,6 +3927,11 @@
     <div id="character-pane" data-tab-section="character">
       <div id="cp-status">Loading…</div>
       <div id="cp-body"></div>
+    </div>
+    <!-- Phone-only notes pane (Notes tab): this character's journal/<name>-notes.md -->
+    <div id="notes-pane" data-tab-section="notes">
+      <div id="np-status">Loading…</div>
+      <div id="np-body"></div>
     </div>
   </div>
 </div>
@@ -8460,7 +8527,7 @@ function _initInputTabs() {
 }
 
 function _setActiveTab(tab) {
-  if (tab !== 'move' && tab !== 'roll' && tab !== 'character') return;
+  if (tab !== 'move' && tab !== 'roll' && tab !== 'character' && tab !== 'notes') return;
   const body = document.getElementById('input-body');
   if (!body) return;
   body.dataset.activeTab = tab;
@@ -8476,6 +8543,67 @@ function _setActiveTab(tab) {
   // each subsequent open so HP / slots / conditions stay current with the
   // campaign file (which the DM updates between turns).
   if (tab === 'character') _loadCharacterSheet();
+  // Notes: read now, then again while the tab stays open, so a note the DM
+  // writes shows up without a reload.
+  clearInterval(_notesPoll);
+  if (tab === 'notes') {
+    _loadPhoneNotes();
+    _notesPoll = setInterval(_loadPhoneNotes, 20000);
+  }
+}
+
+// The character this phone plays: ?char= / ?character=, else the name typed
+// on the Roll tab.
+function _phoneCharacter() {
+  const qp = new URLSearchParams(location.search);
+  return (qp.get('char') || qp.get('character')
+          || localStorage.getItem('dnd_player_name')
+          || '').trim();
+}
+
+// ── Notes pane (Notes tab) ───────────────────────────────────────────────
+// The phone's own character's notes, journal/<name>-notes.md, rendered like
+// the sheet. The server strips their hidden parts (%% … %%) before sending.
+let _notesPoll = null;
+let _notesMd = null;   // the text on screen, so an unchanged poll leaves it be
+let _notesAsked = 0;   // numbers each load: only the newest one may render
+async function _loadPhoneNotes() {
+  const status = document.getElementById('np-status');
+  const bodyEl = document.getElementById('np-body');
+  if (!status || !bodyEl) return;
+  const asked = ++_notesAsked;
+  const ch = _phoneCharacter();
+  if (!ch) {
+    status.textContent = 'No character bound — open with ?char=<Name>';
+    bodyEl.innerHTML = '';
+    _notesMd = null;
+    return;
+  }
+  if (_notesMd === null) status.textContent = 'Loading…';
+  try {
+    const res = await fetch(`/journal/notes/${encodeURIComponent(ch)}`, {
+      headers: _authHeaders(), cache: 'no-store',
+    });
+    // Loads can overlap (a poll while the tab reopens): a slower, older
+    // answer must not replace a newer one.
+    if (asked !== _notesAsked) return;
+    if (!res.ok) {
+      status.textContent = res.status === 404
+        ? 'No notes yet. Ask the DM to note something for you.'
+        : `Could not load notes (${res.status})`;
+      bodyEl.innerHTML = '';
+      _notesMd = null;
+      return;
+    }
+    const md = await res.text();
+    if (asked !== _notesAsked) return;
+    status.textContent = '';
+    if (md === _notesMd) return;
+    _notesMd = md;
+    bodyEl.innerHTML = _renderMarkdown(md);
+  } catch (e) {
+    if (asked === _notesAsked) status.textContent = `Network error — ${e.message || e}`;
+  }
 }
 
 // ── Character sheet pane (Sheet tab) ─────────────────────────────────────
@@ -8483,11 +8611,7 @@ async function _loadCharacterSheet() {
   const status = document.getElementById('cp-status');
   const bodyEl = document.getElementById('cp-body');
   if (!status || !bodyEl) return;
-  // Resolve the character: prefer ?char= / ?character=, then localStorage / typed name.
-  const _qpCh = new URLSearchParams(location.search);
-  const ch = (_qpCh.get('char') || _qpCh.get('character')
-              || localStorage.getItem('dnd_player_name')
-              || '').trim();
+  const ch = _phoneCharacter();
   if (!ch) {
     status.textContent = 'No character bound — open with ?char=<Name>';
     bodyEl.innerHTML = '';

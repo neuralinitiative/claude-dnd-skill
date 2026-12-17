@@ -33,6 +33,22 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   everything after the last `— sheet updated` line, plus any line still held, and the end-of-session journal takes
   it in and moves that line. The DM adds nothing to a line (never the companion's private thoughts, never DM
   knowledge), and out-of-character `companion ask` replies are not logged.
+- **Each player's notes on their phone.** A phone opened as a character (`?char=<Name>`) has a new **Notes** tab
+  with that character's notes, `journal/<name>-notes.md` in the campaign folder, found like the sheet (the name as
+  given, then its slugs) and rendered like it; it reads the file again every 20 seconds while it is open. The file
+  belongs to the player: the DM writes in it only when that player asks, starting from the new
+  `templates/character-notes.md` (SKILL.md → *Player journal*), and `/dm:dnd new` creates `journal/`. Visibility is
+  a folder rule: the display serves only fixed file names inside `journal/` (`GET /journal/notes/<name>`,
+  token-checked in LAN mode), never another campaign file, a path taken from the request, a link or a pipe, and
+  strips every Obsidian comment (`%% … %%`) before the file leaves the machine; an unclosed `%%` hides the rest of
+  the file. Every `%%` starts or ends a hidden part, even inside code, so don't write `%%` in a journal file except
+  to hide something. A file with a byte order mark (UTF-8, UTF-16 or UTF-32) is decoded by it, and Windows line
+  endings arrive as `\n`; a file without a mark that holds a NUL byte (UTF-16 saved without one) is refused, never
+  served, since nothing in it could be hidden. The route sends no CORS headers, and in localhost mode answers only requests addressed to `localhost`,
+  `127.0.0.1` or `[::1]`, against DNS rebinding. Notes never show on the shared screen. The name lookup, shared with
+  the Sheet tab, now keeps letters and marks in any script (`李明`, `किरण`, and `Zoë Hart` no longer reads as
+  `Zo Hart`). `npc_rename.py --type pc` renames inside the players' notes and moves the PC's notes file with the
+  character, never over notes already kept under the new name.
 
 ### Fixed
 - **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute
