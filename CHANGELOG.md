@@ -11,6 +11,10 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 ## [Unreleased]
 
 ### Fixed
+- **The Gemini API key no longer travels in the request URL.** `tts.py` called
+  `generateContent?key=<key>`, and a URL is what proxies and servers write to their access logs, so the key
+  could leak wherever a request was logged. The key now goes in the `x-goog-api-key` header, which Gemini
+  accepts in its place. Nothing to change on an existing install.
 - **Narration that said "professional" or named a model vanished from the display.** The CLI-chrome filter
   dropped any narration line that contained *Professional*, *Sonnet*, *Haiku*, *Opus* or *Claude Code*, even
   inside another word, so "She is a professional", "an octopus" and "the bard recites a sonnet" never reached the
