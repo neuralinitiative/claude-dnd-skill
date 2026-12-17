@@ -160,7 +160,8 @@ _lan_token: Optional[str] = _get_or_create_token() if _LAN_MODE else None
 # ─── Rate limiting ────────────────────────────────────────────────────────────
 # Simple in-process sliding window: max 20 write requests per IP per minute.
 # Prevents spam injection and brute-force token guessing on write endpoints.
-# /tts has a bucket of its own (60 per IP per minute; see _tts_rate_buckets).
+# /tts has a bucket of its own (60 per IP per minute, 300 for loopback; see
+# _tts_rate_buckets).
 
 import time as _time
 
@@ -184,10 +185,13 @@ def _rate_ok(ip: str, buckets: dict = _rate_buckets, limit: int = _RATE_MAX) -> 
 # /tts has its own bucket, so narration audio never spends the budget a
 # player's moves (/player-input/stage, /player-input/ready) depend on. Its
 # limit is higher: one narration block is one request, and Auto Narrate plays
-# every block of a long scene. The display machine itself is not limited:
-# loopback is trusted here as in _device_ok(), which auto-approves it.
+# every block of a long scene. Loopback gets a higher cap still, not none: the
+# TV runs there, and behind a tunnel or reverse proxy (ngrok, cloudflared,
+# nginx) every remote phone arrives as loopback too, so they all share this
+# one bucket. Each clip is a paid Gemini call; the cap stops a runaway loop.
 _tts_rate_buckets: dict[str, list] = {}
-_TTS_RATE_MAX = 60   # syntheses per window per IP
+_TTS_RATE_MAX       = 60    # syntheses per window per IP
+_TTS_RATE_MAX_LOCAL = 300   # syntheses per window from loopback
 _LOCAL_IPS = ("127.0.0.1", "::1")
 
 
@@ -2030,14 +2034,16 @@ def tts_synthesize():
     Body: {"text": str, "voice": str (optional)}
     Response: raw L16 PCM bytes, Content-Type: audio/L16;codec=pcm;rate=24000
     Failures: 503 (no key / module unavailable), 400 (bad input), 502 (upstream),
-    429 (over 60 clips a minute from one remote address; its own bucket)
+    429 (over 60 clips a minute from one address, or 300 from loopback;
+    its own bucket)
     """
     if _tts is None:
         return "TTS module unavailable", 503
     if not _token_ok():
         return "Forbidden", 403
     ip = request.remote_addr or "?"
-    if ip not in _LOCAL_IPS and not _rate_ok(ip, _tts_rate_buckets, _TTS_RATE_MAX):
+    limit = _TTS_RATE_MAX_LOCAL if ip in _LOCAL_IPS else _TTS_RATE_MAX
+    if not _rate_ok(ip, _tts_rate_buckets, limit):
         return "Rate limited", 429
     data = request.get_json(silent=True) or {}
     text = (data.get("text") or "").strip()

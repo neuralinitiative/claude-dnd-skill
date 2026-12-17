@@ -45,9 +45,9 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 - **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute
   bucket as a device's own writes (`/player-input/stage`, `/player-input/ready`, the preference routes), so a phone
   that played twenty narration clips in a minute, or caught up on a scene with Auto Narrate, had its next move
-  refused with 429. Audio now has its own bucket of 60 clips a minute per address, and the display machine itself
-  is not limited. The troubleshooting table now says that "TTS 429" is this limit, and that Gemini's own refusals show
-  as "TTS 502".
+  refused with 429. Audio now has its own bucket of 60 clips a minute per address, and 300 for the display machine
+  itself: behind a tunnel or reverse proxy every remote phone arrives from there, and each clip is a paid Gemini call.
+  The troubleshooting table now says that "TTS 429" is this limit, and that Gemini's own refusals show as "TTS 502".
 - **The Gemini API key no longer travels in the request URL.** `tts.py` called
   `generateContent?key=<key>`, and a URL is what proxies and servers write to their access logs, so the key
   could leak wherever a request was logged. The key now goes in the `x-goog-api-key` header, which Gemini

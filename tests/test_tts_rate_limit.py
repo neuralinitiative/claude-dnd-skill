@@ -8,6 +8,10 @@ routes). A phone that played a few narration blocks, or caught up on several
 with Auto Narrate, spent that budget on audio, and its next move was answered
 429: the player could not act because the narrator had been reading aloud.
 
+The display machine (loopback) gets a higher cap, not none: behind a tunnel or
+reverse proxy every remote phone arrives as loopback, and each clip is a paid
+Gemini call.
+
 Everything goes through the routes, from a phone's address. The network is the
 one thing stubbed: Gemini's HTTP call answers with a short clip, so no test
 can reach a real TTS service.
@@ -33,7 +37,10 @@ SCRIPTS = ROOT / "skills" / "dnd" / "scripts"
 def _load_app(tmp: str):
     """Import the display app with its runtime state in `tmp`."""
     saved_env = {k: os.environ.get(k) for k in ("DND_RUNTIME_DIR", "DND_CAMPAIGN_ROOT")}
-    saved_rt = sys.modules.pop("runtime_paths", None)
+    # runtime_paths fixes the folder when first imported, so import it (and
+    # paths) afresh under the temp env, then put the suite's copies back.
+    names = ("runtime_paths", "paths")
+    saved = {n: sys.modules.pop(n) for n in names if n in sys.modules}
     os.environ["DND_CAMPAIGN_ROOT"] = tmp
     os.environ["DND_RUNTIME_DIR"] = os.path.join(tmp, ".runtime")
     sys.path.insert(0, str(DISPLAY))
@@ -42,7 +49,6 @@ def _load_app(tmp: str):
         spec = importlib.util.spec_from_file_location("dndapp_tts_rate", DISPLAY / "dnd-display-app.py")
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
-        return m
     except Exception as exc:                          # flask/deps absent
         raise unittest.SkipTest(f"display app not importable: {exc}")
     finally:
@@ -51,10 +57,12 @@ def _load_app(tmp: str):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-        # Never leave this temp-dir runtime_paths behind for the next import.
-        sys.modules.pop("runtime_paths", None)
-        if saved_rt is not None:
-            sys.modules["runtime_paths"] = saved_rt
+        for n in names:
+            sys.modules.pop(n, None)
+        sys.modules.update(saved)
+    if not pathlib.Path(m.LOG_FILE).resolve().is_relative_to(pathlib.Path(tmp).resolve()):
+        raise AssertionError(f"the app would write its log outside the test folder: {m.LOG_FILE}")
+    return m
 
 
 class _FakeResponse:
@@ -86,7 +94,7 @@ class TtsRateLimitTests(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp()
         try:
             cls.m = _load_app(cls.tmp)
-        except unittest.SkipTest:
+        except BaseException:
             shutil.rmtree(cls.tmp, ignore_errors=True)
             raise
         if cls.m._tts is None:
@@ -135,12 +143,14 @@ class TtsRateLimitTests(unittest.TestCase):
             self._tts(phone)
         self.assertEqual(self._tts(phone).status_code, 429)
 
-    def test_the_display_machine_itself_is_not_limited(self):
+    def test_the_display_machine_has_a_higher_cap_but_still_a_cap(self):
+        # Behind a tunnel or reverse proxy every remote phone arrives as
+        # loopback, so loopback is limited too: 300 a minute, not 60.
         for local in ("127.0.0.1", "::1"):
             with self.subTest(ip=local):
-                codes = {self._tts(local).status_code for _ in range(80)}
-                self.assertEqual(codes, {200})
-
+                codes = [self._tts(local).status_code for _ in range(301)]
+                self.assertEqual(codes[:300], [200] * 300)
+                self.assertEqual(codes[300], 429)
 
 
 class TtsRateLimitDocsTests(unittest.TestCase):
@@ -158,7 +168,14 @@ class TtsRateLimitDocsTests(unittest.TestCase):
     def test_a_429_is_the_displays_own_limit(self):
         row = self._row("TTS 429")
         self.assertIn("more than 60 clips a minute from one address", row)
-        self.assertIn("the display machine itself is never limited", row)
+        # Loopback has a cap too, and the row says who shares it.
+        self.assertIn("more than 300 from the display machine itself", row)
+        self.assertIn("tunnel or reverse proxy", row)
+        # Only a proxy that forwards to localhost makes phones loopback; one
+        # aimed at the machine's LAN address makes them that address.
+        self.assertIn("forwards to localhost", row)
+        self.assertIn("LAN address makes them share 60", row)
+        self.assertNotIn("never limited", row)
         # Where the browser has a voice of its own, a refused block is read in
         # it, so that is the symptom most players see.
         self.assertIn("read in the browser's own voice", row)
