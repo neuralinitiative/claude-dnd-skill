@@ -3,11 +3,11 @@
 
 Mirrors `dice.py` syntax for the spec + advantage tokens, but instead of rolling
 locally (or routing to the optional port-7777 physical-dice server), this POSTs
-a `/dice-request` to the display companion at port 5001 and blocks until the
-player taps Roll on their phone. The roll itself is rolled server-side with
-`secrets.randbelow`, broadcast as a `dice:true` feed entry on the main display,
-and printed to stdout here in a `dice.py`-shaped result line so any DM tooling
-that consumes dice.py's stdout will keep working.
+a `/dice-request` to the display companion (port 5001, or DND_DISPLAY_PORT) and
+blocks until the player taps Roll on their phone. The roll itself is rolled
+server-side with `secrets.randbelow`, broadcast as a `dice:true` feed entry on
+the main display, and printed to stdout here in a `dice.py`-shaped result line
+so any DM tooling that consumes dice.py's stdout will keep working.
 
 Usage:
     python3 dice_player.py d20+5 --player piper --label "Stealth check"
@@ -33,7 +33,7 @@ import time
 import urllib.error
 import urllib.request
 
-from paths import display_dir as _display_dir, runtime_dir as _runtime_dir
+from paths import display_dir as _display_dir, display_port, runtime_dir as _runtime_dir
 DISPLAY_DIR = str(_display_dir())
 TOKEN_FILE  = os.path.join(str(_runtime_dir()), ".token")   # runtime state → update-safe dir
 SCHEME_FILE = os.path.join(DISPLAY_DIR, ".scheme")          # launch marker → code dir
@@ -45,7 +45,7 @@ try:
         _SCHEME = f.read().strip() or "http"
 except FileNotFoundError:
     _SCHEME = "http"
-_BASE       = f"{_SCHEME}://localhost:5001"
+_BASE       = f"{_SCHEME}://localhost:{display_port()}"
 _DICE_REQ   = f"{_BASE}/dice-request"
 _TEXT_LOG   = os.path.join(str(_runtime_dir()), "text_log.json")
 

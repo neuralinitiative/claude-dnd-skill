@@ -162,13 +162,12 @@ def _send_date(cal: dict) -> None:
     """Push the current date announcement to the display."""
     msg = f"📅 {_format_date(cal)}"
     try:
-        proc = subprocess.Popen(
+        subprocess.run(
             [sys.executable, SEND_PY, "--dice"],
-            stdin=subprocess.PIPE, capture_output=True, timeout=3,
+            input=msg.encode("utf-8"), capture_output=True, timeout=3,
         )
-        proc.communicate(input=msg.encode())
-    except Exception:
-        pass
+    except (OSError, subprocess.SubprocessError):
+        pass  # the display is optional: a stopped or slow one never fails the command
 
 
 # ─── Commands ────────────────────────────────────────────────────────────────

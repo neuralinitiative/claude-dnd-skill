@@ -3,13 +3,20 @@
 Claude Code's Bash tool gives scripts a socket for stdin that is neither a
 terminal nor ever closed. These tests run the real send.py with such a stdin
 (one end of a socketpair, held open) and with a pipe, and time them.
+
+The real send.py posts for real, so every run here is pointed at a stub
+display through DND_DISPLAY_PORT. Without that, the runs posted their test
+lines into whatever display held port 5001, a game in progress included.
 """
 
 from __future__ import annotations
 
+import http.server
+import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -19,6 +26,50 @@ SEND = REPO / "skills" / "dnd" / "display" / "send.py"
 LIMIT = 6.0  # seconds; a hang is the failure, the display being offline is not
 
 
+class _StubDisplay:
+    """Answers every request with 204 on an ephemeral 127.0.0.1 port and keeps
+    the paths. The send.py runs below post for real, so they post here rather
+    than to a display that may be running a game on the default port."""
+
+    def __init__(self) -> None:
+        hits = self.hits = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                hits.append(self.path)
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *args) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+_STUB: "_StubDisplay | None" = None
+
+
+def setUpModule() -> None:
+    global _STUB
+    _STUB = _StubDisplay()
+
+
+def tearDownModule() -> None:
+    _STUB.server.shutdown()
+    _STUB.server.server_close()
+
+
+def _send(args: list[str], **kwargs) -> subprocess.CompletedProcess:
+    """Run the real send.py, pointed at this module's stub display."""
+    env = {**os.environ, "DND_DISPLAY_PORT": str(_STUB.server.server_address[1])}
+    return subprocess.run(
+        [sys.executable, str(SEND), *args], env=env,
+        capture_output=True, timeout=LIMIT, encoding="utf-8", errors="replace", **kwargs,
+    )
+
+
 def _run_with_socket_stdin(args: list[str], body: bytes = b"") -> tuple[subprocess.CompletedProcess, float]:
     ours, theirs = socket.socketpair()
     try:
@@ -26,10 +77,7 @@ def _run_with_socket_stdin(args: list[str], body: bytes = b"") -> tuple[subproce
             ours.sendall(body)
         start = time.monotonic()
         try:
-            proc = subprocess.run(
-                [sys.executable, str(SEND), *args], stdin=theirs,
-                capture_output=True, timeout=LIMIT, encoding="utf-8", errors="replace",
-            )
+            proc = _send(args, stdin=theirs)
         except subprocess.TimeoutExpired:
             raise AssertionError(f"send.py {' '.join(args)} hung on a socket stdin")
         return proc, time.monotonic() - start
@@ -56,19 +104,20 @@ class SocketStdinTest(unittest.TestCase):
         self.assertNotIn("requires a text body", proc.stderr)
 
 
+class DisplayIsolationTest(unittest.TestCase):
+    def test_sends_land_on_this_modules_stub_not_on_a_running_display(self):
+        before = len(_STUB.hits)
+        _send(["--inspiration-spend", "Kat"], input="")
+        self.assertIn("/stats", _STUB.hits[before:])
+
+
 class PipeStdinTest(unittest.TestCase):
     def test_heredoc_body_still_flows(self):
-        proc = subprocess.run(
-            [sys.executable, str(SEND), "--npc", "Garrick"], input="Close the door.\n",
-            capture_output=True, timeout=LIMIT, encoding="utf-8", errors="replace",
-        )
+        proc = _send(["--npc", "Garrick"], input="Close the door.\n")
         self.assertNotIn("requires a text body", proc.stderr)
 
     def test_empty_pipe_with_content_flag_aborts(self):
-        proc = subprocess.run(
-            [sys.executable, str(SEND), "--npc", "Garrick"], input="",
-            capture_output=True, timeout=LIMIT, encoding="utf-8", errors="replace",
-        )
+        proc = _send(["--npc", "Garrick"], input="")
         self.assertEqual(proc.returncode, 2)
 
 

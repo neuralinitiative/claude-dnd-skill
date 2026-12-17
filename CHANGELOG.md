@@ -10,7 +10,36 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ## [Unreleased]
 
-### Changed
+### Added
+- **The display remembers its Type Speed.** The Settings column's Type Speed step (Normal / Fast / Instant) lived
+  only in the open page, so every reload or Chromecast restart went back to Normal mid-session. Each browser now
+  keeps its choice in `localStorage["dnd-type-speed"]`, like the theme and text size, and restores it when the
+  page loads, so the first narration after a reload already types at that speed.
+- **Remove one card from the display.** `push_stats.py --remove-player "<Name>"` (repeatable) drops that
+  party or companion card and leaves the others. The exact name wins; otherwise case and stray spaces
+  are ignored. Cards merge by name, so a companion who left,
+  or a card pushed under a wrong name, stayed for the whole session; the only ways out were
+  `--replace-players` or `--clear`, which drop every card. Open displays drop the card at once, without a
+  reload. `companion leave` now removes the companion's card.
+- **Character files written in Obsidian render cleanly on the phone's Sheet tab.** The display's markdown
+  renderer showed Obsidian syntax as clutter: a YAML frontmatter block became two rules around a run-on line of
+  keys, block IDs (` ^some-id`) showed as text, and a `[[target|label]]` link showed its brackets and target,
+  with its `|` splitting a table row into an extra cell. Frontmatter is now dropped, block IDs are hidden, and a
+  wikilink or embed shows only its label as plain text, never a link (`[[target#Heading]]` → *Heading*,
+  `[[folder/target]]` → *target*). Numbered lists (keeping their numbers), `>` quotes and callouts render as lists
+  and quotes instead of running into one paragraph. Plain markdown files need no change.
+- **The display port is configurable.** Set `DND_DISPLAY_PORT` to run the display on another port
+  (the default stays `5001`, so nothing changes for anyone who doesn't set it). The app and every
+  script that talks to it (`send.py`, `push_stats.py`, `autorun_wait.py`, `dice_player.py`,
+  `wrapper.py`, `start-display.sh`, `setup_tls.py`) read it through one helper, `display_port()` in
+  `scripts/paths.py`, so they always agree; a value that is not a port stops them with an error
+  instead of falling back to 5001. A second display (another campaign, or a test display) can now
+  run beside a live one, and a user can move off 5001 when something else holds it.
+  The test suite no longer reaches a running display: `tests/test_send_stdin_socket.py` ran the real
+  `send.py`, which posted its test lines into whatever held port 5001, a game in progress included.
+  Its runs now post to a throwaway stub server, and `tests/__init__.py` points every script the suite
+  runs (`tracker.py` and `calendar.py` push through `push_stats.py` and `send.py`) at an unused port,
+  whatever `DND_DISPLAY_PORT` the user has set.
 - **The Continuity Archive moves out of `state.md` into its own file.** `/dm:dnd load` reads `state.md` in full,
   and every archived session used to add its 3–5 bullet summary to `state.md → ## Continuity Archive`, so every
   session made every later session start bigger. The summaries now go to `continuity-archive.md` in the campaign
@@ -23,6 +52,76 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   to the ruleset check, and `--yes` when entries are still in `state.md`. The move is word for word, backs up
   `state.md` first, merges into an existing `continuity-archive.md` instead of overwriting it, and is a no-op on
   a second run.
+
+### Fixed
+- **The Gemini API key no longer travels in the request URL.** `tts.py` called
+  `generateContent?key=<key>`, and a URL is what proxies and servers write to their access logs, so the key
+  could leak wherever a request was logged. The key now goes in the `x-goog-api-key` header, which Gemini
+  accepts in its place. Nothing to change on an existing install.
+- **Narration that said "professional" or named a model vanished from the display.** The CLI-chrome filter
+  dropped any narration line that contained *Professional*, *Sonnet*, *Haiku*, *Opus* or *Claude Code*, even
+  inside another word, so "She is a professional", "an octopus" and "the bard recites a sonnet" never reached the
+  screen and nothing said why. Only the CLI's model/plan banner rows are dropped now, and only when they lead with a
+  model: a full id (`claude-opus-4-1-20250805`), `Claude Code v2.0.14`, a model with a point version (`Sonnet 4.5`),
+  or a model followed by its plan (`Opus 4 · Claude Max`). A plan word never leads such a row, so a list row like
+  `Professional · 2 gp/day` is narration too.
+- **Autorun confirms a pickup in localhost mode.** `autorun_wait.py` read the `.token` file that only
+  LAN mode writes, inside a `try/except` that swallowed the error, so in localhost mode it never sent
+  `POST /queue/consumed`: the display kept *⏳ Queued — fires on DM Enter* and the phone never showed
+  *✓ The DM has your move*. It now sends the token only when the file exists, as `send.py` and
+  `push_stats.py` already do.
+- **The world clock showed the sun at dawn and at night for a descriptive time.** The clock looked the
+  whole `time` string up in its icon table, so `"dawn, ~6am"` or `"night ~11pm"` fell back to the default
+  sun, although the sky canvas drew the right sky. The icon now follows the first word of the time that
+  names a time of day, wherever it stands and whatever punctuation surrounds it; `late` counts only on its
+  own, so `"late afternoon"` keeps the sun.
+- **The phone's Sheet tab missed slug-named character files, and "9 m" read "9 m ft".** `/character/<name>` looked
+  only for `characters/<Name>.md`, so a sheet saved as `characters/ann-lee.md`, or moved to `characters/ann_lee.md`
+  by `npc_rename.py --type pc`, answered "No sheet found" on the phone. The route now tries the name as given, then
+  its slugs, in the campaign first and the global roster after, so a stale roster copy no longer wins over the
+  campaign's own sheet. The sheet modal added " ft" to every speed; it now adds it only to a bare number. Since more
+  sheets now reach the phone, character creation says that the player sees the file, and that secrets about a PC
+  belong in `state.md → ## DM Notes`.
+- **The newest narration block had no play button, and a flush could delete its last paragraph.** The
+  typewriter finalised a block (badge and speaker button) from an idle timer armed when a chunk arrived, so
+  a narration that took longer than 3.6 seconds to type got its button only when the next message came; one
+  followed by an NPC, player or dice block never got it, and neither did any block at Instant type speed.
+  Auto Narrate skipped all of these. The timer is now armed again when typing finishes, at Instant speed
+  too, and a block that is closed by the next block is finalised first. A hidden tab renders narration at
+  once (keeping an open italic or bold span) and scrolls it into view, as Instant speed now does too.
+  Finalising also removed the typewriter's cursor element, which is the block's last paragraph, so a body
+  without a final newline lost its last line; now only an empty last paragraph is dropped, also when the
+  next block closes the narration. Since a narration and the NPC line after it are now both finished at
+  once, a block whose audio arrives after another block has started no longer plays over it.
+- **With `DND_CAMPAIGN_ROOT` set, the save-time tail check always reported "MISSING".** The display writes the replay
+  tail to `<data root>/campaigns/<name>/session_tail.json`, but `verify_tail.sh` and `write_canonical_tail.py` built
+  the path by hand and skipped the `campaigns/` folder whenever the variable was set. The check at `/dm:dnd save` and
+  `/dm:dnd end` then failed on every healthy tail, and the backstop refused to write ("campaign dir not found") or
+  wrote a tail the display never reads. Both scripts now resolve the folder as `scripts/paths.py` does, and the save,
+  end and load steps name it with `paths.py campaign-dir <name>` instead of a hard-coded `~/.claude/dnd/campaigns/`.
+- **The date announcement never reached the display; `tracker.py`'s are gone.** `calendar.py` posts the new date
+  to the feed after `advance`, `rest`, `set` and `time` by piping it into `send.py --dice`, and `tracker.py` meant to
+  post a line whenever an effect, concentration, condition or death save changed. Both started `send.py` with
+  `subprocess.Popen(..., capture_output=True, timeout=3)`, keywords `Popen` does not take, so every call raised
+  `TypeError` before `send.py` ran, and a bare `except Exception` hid it. `calendar.py` now uses `subprocess.run` with
+  the same 3-second limit and catches only a failed start or the timeout (`OSError`, `SubprocessError`), so a
+  programming error shows instead of vanishing; a stopped or hung display still never fails the command.
+  `tracker.py`'s announcements are removed rather than fixed: the DM tracks enemies with it too, so they would post an
+  enemy's conditions and concentration to the players' feed, and its effect lines would repeat the DM's own
+  `send.py --effect-start` / `--effect-end` posts. Its terminal warnings and the condition list it pushes to the
+  sidebar are unchanged. The test that runs `calendar.py` points it at a stand-in display, so the suite doesn't post
+  into a running game.
+- **`send.py --dice-request --wait` hands back the rolls it waited for.** It reported only that the rolls had
+  arrived ("all rolls received" on stderr), although `SKILL.md` said it printed the result, so the DM had to read
+  the values off the display. The request id stays the first line of stdout; after it comes one JSON line per
+  roll, as each lands, with the display's own fields (`character`, `spec`, `modifier`, `advantage`, `rolls`,
+  `kept`, `both`, `subtotal`, `total`, `text`). `GET /dice-request/<id>` returns them as `results` and keeps those
+  of the last 50 finished requests. A wait that times out now cancels its request, as `dice_player.py` already
+  did, so the phone's pad and the *Waiting on…* badge clear and a later roll no longer answers a request nobody
+  waits for; `DELETE /dice-request/<id>` answers with the rolls the request got, so one that lands just before the
+  cancel is still printed. `--wait` exits 2 whenever a roll is missing, also when the request was cancelled
+  elsewhere or lost in a display restart, where it used to report success. The default `--wait-timeout` is 100 s
+  instead of 120 s: an agent's shell tool commonly stops a command at 120 s, before the wait could cancel.
 
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
