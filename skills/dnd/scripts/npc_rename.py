@@ -102,8 +102,8 @@ def random_name(taken_slugs: set[str]) -> str:
 # ── File-set discovery ────────────────────────────────────────────────────
 
 _TEXT_FILES_ALWAYS = ["npcs.md", "npcs-full.md", "state.md",
-                      # The Continuity Archive used to be a section of
-                      # state.md and was renamed with it; it still is.
+                      # With cold_archive on, the Continuity Archive lives
+                      # here instead of in state.md; rename it there too.
                       "continuity-archive.md",
                       "session-log.md", "world.md",
                       "session_tail.json"]  # display companion's last-N events

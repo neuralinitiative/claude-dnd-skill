@@ -34,8 +34,8 @@ FILE_MAP = {
     "npcs":    "npcs.md",
     "npcsfull":"npcs-full.md",
 }
-# "continuity" is searched by default because the archive used to be part of
-# state.md, so a default search always covered it.
+# "continuity" is searched by default: with cold_archive on, the archive lives
+# there instead of in state.md, and a default search should still cover it.
 DEFAULT_FILES = ["state", "continuity", "log", "archive", "world", "npcs"]
 
 

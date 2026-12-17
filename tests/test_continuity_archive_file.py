@@ -1,16 +1,18 @@
-"""The Continuity Archive lives in its own file, read on demand.
+"""The opt-in cold archive: `cold_archive: on|off` in `## Session Flags`.
 
 WHY
 ===
-`/dm:dnd load` reads `state.md` in full. The archive step of `/dm:dnd save`
-used to write a 3–5 bullet summary of every archived session into
-`state.md → ## Continuity Archive`, so every session made every later load
-more expensive, forever. The summaries now go to `continuity-archive.md`,
-which is hidden like `state.md` but never read at load.
+`/dm:dnd load` reads `state.md` in full, and the archive step of
+`/dm:dnd save` writes a 3–5 bullet summary of every archived session into
+`state.md → ## Continuity Archive`, so every load costs more than the last.
+That archive is also the DM's long memory, so it stays there by default. A
+table can turn `cold_archive` on to move the entries to
+`continuity-archive.md`, read on demand; `state.md` then keeps one heading
+per archived session as an index.
 
-Existing campaigns are moved once by `scripts/migrate_continuity_archive.py`:
-word for word, `state.md` backed up first, idempotent, and an archive file
-that already exists is merged into, never overwritten.
+`scripts/migrate_continuity_archive.py` does every move: word for word,
+backed up first, idempotent, merging into an existing file, never
+overwriting it; `--off` moves the entries back.
 """
 from __future__ import annotations
 
@@ -52,11 +54,18 @@ TAIL = """
 ## Active Combat
 *(none)*
 
+## Session Flags
+- autosave: on
+- cold_archive: on
+
 ## DM Notes (hidden from players)
 - The ferryman reports to the harbourmaster.
 """
 
+# The flag is on, set by hand, and the entries have not moved yet.
 STATE_WITH_ARCHIVE = HEAD + "## Continuity Archive\n\n" + ARCHIVE_BODY + TAIL
+# The default: no flag, the archive inline in state.md as it has always been.
+STATE_OFF = STATE_WITH_ARCHIVE.replace("- cold_archive: on\n", "")
 
 
 class _Campaign(unittest.TestCase):
@@ -99,6 +108,98 @@ class MigrationCheckTests(_Campaign):
             self.assertIn("No state.md", r.stderr, flag)
 
 
+class OptInTests(_Campaign):
+    """`cold_archive` is off unless a table turns it on."""
+
+    def test_off_by_default_nothing_moves(self):
+        self.write_state(STATE_OFF)
+        r = self.migrate("--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("cold_archive is off", r.stdout)
+        self.assertEqual([p.name for p in self.camp.iterdir()], ["state.md"])
+        self.assertEqual((self.camp / "state.md").read_text(encoding="utf-8"), STATE_OFF)
+
+    def test_check_never_asks_to_move_while_off(self):
+        self.write_state(STATE_OFF)
+        r = self.migrate("--check")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("off", r.stdout)
+
+    def test_turning_it_on_backs_up_writes_the_flag_and_moves(self):
+        self.write_state(STATE_OFF)
+        r = self.migrate("--on", "--yes")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        backups = list(self.camp.glob("state.md.backup-pre-continuity-archive-*"))
+        self.assertEqual(len(backups), 1, sorted(p.name for p in self.camp.iterdir()))
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), STATE_OFF)
+        archive = (self.camp / "continuity-archive.md").read_text(encoding="utf-8")
+        self.assertIn(ARCHIVE_BODY.strip(), archive)
+        state = (self.camp / "state.md").read_text(encoding="utf-8")
+        self.assertNotIn("Bought passage", state)
+        # The flag joins the section's other flags, in their style.
+        self.assertTrue(state.startswith(HEAD), state)
+        self.assertTrue(state.endswith(TAIL), state)
+
+    def test_the_flag_follows_a_star_bullet_list(self):
+        self.write_state(STATE_OFF.replace("- autosave: on", "* autosave: on"))
+        self.assertEqual(self.migrate("--on", "--yes").returncode, 0)
+        self.assertIn("* autosave: on\n* cold_archive: on\n",
+                      (self.camp / "state.md").read_text(encoding="utf-8"))
+
+    def test_turning_it_on_keeps_crlf_line_endings(self):
+        (self.camp / "state.md").write_bytes(STATE_OFF.replace("\n", "\r\n").encode("utf-8"))
+        self.assertEqual(self.migrate("--on", "--yes").returncode, 0)
+        after = (self.camp / "state.md").read_bytes()
+        self.assertIn(b"- cold_archive: on\r\n", after)
+        self.assertEqual(after.count(b"\n"), after.count(b"\r\n"), after)
+
+    def test_turning_it_on_with_nothing_archived_only_writes_the_flag(self):
+        young = HEAD + TAIL.lstrip("\n")
+        self.write_state(young.replace("- cold_archive: on\n", ""))
+        self.assertEqual(self.migrate("--on", "--yes").returncode, 0)
+        self.assertEqual((self.camp / "state.md").read_text(encoding="utf-8"), young)
+        self.assertFalse((self.camp / "continuity-archive.md").exists())
+
+    def test_turning_it_off_puts_the_archive_back_in_state(self):
+        self.write_state(STATE_OFF)
+        self.assertEqual(self.migrate("--on", "--yes").returncode, 0)
+        archive = (self.camp / "continuity-archive.md").read_text(encoding="utf-8")
+
+        r = self.migrate("--off", "--yes")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        state = (self.camp / "state.md").read_text(encoding="utf-8")
+        # state.md is back to the default layout, the flag now written as off.
+        self.assertEqual(state, STATE_OFF.replace("- autosave: on\n",
+                                                  "- autosave: on\n- cold_archive: off\n"))
+        # The file is gone from the campaign, kept whole as a backup, and both
+        # state.md backups (before on, before off) are still there.
+        self.assertFalse((self.camp / "continuity-archive.md").exists())
+        kept = list(self.camp.glob("continuity-archive.md.backup-pre-continuity-archive-*"))
+        self.assertEqual([p.read_text(encoding="utf-8") for p in kept], [archive])
+        self.assertEqual(len(list(self.camp.glob("state.md.backup-pre-continuity-archive-*"))), 2)
+        # Off is the default again: nothing moves until it is turned back on.
+        self.assertEqual(self.migrate("--check").returncode, 0)
+
+
+    def test_turning_it_off_leaves_the_file_title_and_note_behind(self):
+        # Even when they differ from the template: another spelling of the
+        # campaign name, or the note from an older template.
+        self.write_state(STATE_OFF)
+        self.assertEqual(self.migrate("--on", "--yes").returncode, 0)
+        path = self.camp / "continuity-archive.md"
+        head, rest = path.read_text(encoding="utf-8").split("### Session 1", 1)
+        path.write_text("# Continuity Archive — Demo\n\n*Hidden from players, like `state.md`. "
+                        "Older wording.*\n\n*Compressed 2026-02-01 (graph init pass).*\n\n"
+                        "### Session 1" + rest, encoding="utf-8")
+        self.assertEqual(self.migrate("--off", "--yes").returncode, 0)
+        section = _section((self.camp / "state.md").read_text(encoding="utf-8"),
+                           "## Continuity Archive")
+        self.assertNotIn("# Continuity Archive — Demo", section)
+        self.assertNotIn("Hidden from players", section)
+        self.assertIn("*Compressed 2026-02-01 (graph init pass).*", section)  # a real note stays
+        self.assertIn(ARCHIVE_BODY.strip(), section)
+
+
 class MigrationMoveTests(_Campaign):
     def test_entries_move_word_for_word_and_state_keeps_a_pointer(self):
         self.write_state(STATE_WITH_ARCHIVE)
@@ -109,7 +210,7 @@ class MigrationMoveTests(_Campaign):
         self.assertIn(ARCHIVE_BODY.strip(), archive)
 
         state = (self.camp / "state.md").read_text(encoding="utf-8")
-        self.assertNotIn("### Session 1", state)
+        self.assertNotIn("Met the ferryman", state)  # only the headings stay, as the index
         section = state[state.index("## Continuity Archive"):state.index("## Active Combat")]
         self.assertIn("`continuity-archive.md`", section)
         # Every other section is left exactly as it was.
@@ -129,7 +230,7 @@ class MigrationMoveTests(_Campaign):
         tail = b"## Active Combat"
         self.assertEqual(after[after.index(tail):], original[original.index(tail):])
         self.assertNotIn(b"\r\r", after)
-        self.assertNotIn(b"### Session", after)
+        self.assertNotIn(b"Bought passage", after)
 
     def test_a_new_archive_file_starts_from_the_template(self):
         self.write_state(STATE_WITH_ARCHIVE)
@@ -174,7 +275,7 @@ class MigrationMoveTests(_Campaign):
         self.assertEqual(self.migrate("--yes").returncode, 0)
         state = (self.camp / "state.md").read_text(encoding="utf-8")
         self.assertEqual(state.count("## Continuity Archive"), 1, state)
-        self.assertNotIn("### Session 7", state)
+        self.assertNotIn("sailed at dawn", state)
         self.assertTrue(state.endswith(TAIL), state)
         archive = (self.camp / "continuity-archive.md").read_text(encoding="utf-8")
         self.assertIn(late.strip(), archive)
@@ -191,6 +292,15 @@ class MigrationMoveTests(_Campaign):
         self.assertIn(note, archive)
         self.assertNotIn(note, (self.camp / "state.md").read_text(encoding="utf-8"))
 
+    def test_a_note_in_italic_brackets_is_archive_text(self):
+        # Only the template's own placeholder lines are scaffolding. A real
+        # note that happens to be an italic parenthetical moves with the rest.
+        note = "*(S5: the keeper lied)*"
+        self.write_state(STATE_WITH_ARCHIVE.replace(ARCHIVE_BODY, ARCHIVE_BODY + note + "\n"))
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        self.assertIn(note, (self.camp / "continuity-archive.md").read_text(encoding="utf-8"))
+        self.assertNotIn(note, (self.camp / "state.md").read_text(encoding="utf-8"))
+
     def test_without_yes_it_asks_and_no_changes_nothing(self):
         self.write_state(STATE_WITH_ARCHIVE)
         r = subprocess.run([sys.executable, str(MIGRATE), CAMPAIGN], input="n\n",
@@ -199,6 +309,16 @@ class MigrationMoveTests(_Campaign):
         self.assertIn("Proceed?", r.stdout)
         self.assertEqual([p.name for p in self.camp.iterdir()], ["state.md"])
         self.assertEqual((self.camp / "state.md").read_text(encoding="utf-8"), STATE_WITH_ARCHIVE)
+
+    def test_the_prompt_names_the_backup_it_will_write(self):
+        self.write_state(STATE_WITH_ARCHIVE)  # flag on: a save's move
+        r = subprocess.run([sys.executable, str(MIGRATE), CAMPAIGN], input="n\n",
+                           capture_output=True, encoding="utf-8", env=self.env)
+        self.assertIn("state.md.backup-pre-continuity-archive-last", r.stdout)
+        self.write_state(STATE_OFF)
+        r = subprocess.run([sys.executable, str(MIGRATE), CAMPAIGN, "--on"], input="n\n",
+                           capture_output=True, encoding="utf-8", env=self.env)
+        self.assertIn("state.md.backup-pre-continuity-archive-<timestamp>", r.stdout)
 
     def test_without_yes_and_no_one_to_answer_nothing_is_written(self):
         # A tool runner with an empty stdin must not count as a yes.
@@ -297,6 +417,78 @@ class MergeTests(_Campaign):
         self.assertEqual((self.camp / "state.md").read_text(encoding="utf-8"), STATE_WITH_ARCHIVE)
 
 
+HEADINGS = ["### Session 1 — 2026-01-01 — The road in",
+            "### Session 2 — 2026-01-08 — Harbour"]
+
+
+class IndexTests(_Campaign):
+    """With the flag on, state.md keeps one heading per archived session, so
+    the DM still sees at load what the file holds and when to open it."""
+
+    def index(self) -> list[str]:
+        section = _section((self.camp / "state.md").read_text(encoding="utf-8"),
+                           "## Continuity Archive")
+        body = [line for line in section.split("\n")[1:] if line.strip()]
+        self.assertIn("`continuity-archive.md`", body[0])  # the pointer
+        return body[1:]
+
+    def test_state_keeps_one_heading_per_archived_session(self):
+        self.write_state(STATE_WITH_ARCHIVE)
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        self.assertEqual(self.index(), HEADINGS)
+
+    def test_a_save_that_adds_an_entry_keeps_the_index_current(self):
+        self.write_state(STATE_WITH_ARCHIVE)
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        # /dm:dnd save writes the next summary under the heading, as it always
+        # has, then runs the move.
+        late = "### Session 3 — 2026-01-15 — The lighthouse\n- The keeper's lamp was out.\n"
+        state = (self.camp / "state.md").read_text(encoding="utf-8")
+        self.write_state(state.replace(HEADINGS[-1] + "\n", HEADINGS[-1] + "\n" + late))
+        self.assertEqual(self.migrate("--check").returncode, 1)
+
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        self.assertEqual(self.index(), HEADINGS + [late.split("\n")[0]])
+        archive = (self.camp / "continuity-archive.md").read_text(encoding="utf-8")
+        self.assertIn(late.strip(), archive)
+        self.assertNotIn("lamp was out", (self.camp / "state.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.migrate("--check").returncode, 0)
+        # One rolling backup per file, not a dated pair for every save.
+        self.assertEqual(len(list(self.camp.glob("state.md.backup-*"))), 1)
+        self.assertEqual(len(list(self.camp.glob("continuity-archive.md.backup-*"))), 1)
+
+    def test_a_missing_archive_file_is_refused_not_rebuilt_from_the_index(self):
+        # Moved, deleted or not synced: the index rows are all that is left,
+        # and neither a save's move nor --off may pass them off as the archive.
+        self.write_state(STATE_WITH_ARCHIVE)
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        (self.camp / "continuity-archive.md").unlink()
+        state = (self.camp / "state.md").read_text(encoding="utf-8")
+        for args in (("--yes",), ("--off", "--yes")):
+            r = self.migrate(*args)
+            self.assertEqual(r.returncode, 2, args)
+            self.assertIn("continuity-archive.md is missing", r.stderr, args)
+            self.assertEqual((self.camp / "state.md").read_text(encoding="utf-8"), state, args)
+            self.assertFalse((self.camp / "continuity-archive.md").exists(), args)
+
+    def test_a_heading_relabelled_in_the_file_updates_the_index(self):
+        # The DM fixes a label in the file; the old index row is derived text,
+        # not a new entry to move.
+        self.write_state(STATE_WITH_ARCHIVE)
+        self.assertEqual(self.migrate("--yes").returncode, 0)
+        path = self.camp / "continuity-archive.md"
+        fixed = HEADINGS[0].replace("The road in", "The river road")
+        path.write_text(path.read_text(encoding="utf-8").replace(HEADINGS[0], fixed),
+                        encoding="utf-8")
+        self.assertEqual(self.migrate("--check").returncode, 1)
+
+        r = self.migrate("--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("Warning", r.stderr)
+        self.assertEqual(self.index(), [fixed, HEADINGS[1]])
+        self.assertEqual(path.read_text(encoding="utf-8").count("### Session 1 "), 1)
+
+
 def _section(text: str, heading: str) -> str:
     start = text.index(heading)
     nxt = text.find("\n## ", start + len(heading))
@@ -310,16 +502,13 @@ class TemplateTests(_Campaign):
         template = (SKILL / "templates" / "continuity-archive.md").read_text(encoding="utf-8")
         self.assertNotIn("### Session", template)
 
-    def test_state_template_holds_the_pointer_the_migration_leaves(self):
-        template = _section((SKILL / "templates" / "state.md").read_text(encoding="utf-8"),
-                            "## Continuity Archive")
-        self.assertIn("`continuity-archive.md`", template)
-        self.assertNotIn("### Session", template)
-
-        self.write_state(STATE_WITH_ARCHIVE)
-        self.assertEqual(self.migrate("--yes").returncode, 0)
-        state = (self.camp / "state.md").read_text(encoding="utf-8")
-        self.assertEqual(_section(state, "## Continuity Archive").strip(), template.strip())
+    def test_a_new_campaign_starts_with_cold_archive_off(self):
+        # /dm:dnd new copies this template: no flag and no pointer, so a new
+        # campaign keeps its archive in state.md, as before.
+        template = (SKILL / "templates" / "state.md").read_text(encoding="utf-8")
+        self.assertNotIn("`continuity-archive.md`", template)
+        self.write_state(template)
+        self.assertEqual(self.migrate("--check").stdout.strip(), "off")
 
 
 class ScriptsFollowTheArchiveTests(_Campaign):
@@ -353,56 +542,57 @@ def _doc(name: str) -> str:
 
 
 class RuleTextTests(unittest.TestCase):
-    """The DM follows prose, so the guard is on the prose."""
+    """The DM follows prose, so the guard is on the prose. Off reads as it
+    always has; each place that reads or writes archive entries says, in a
+    clause, where they are with the flag on."""
 
     @classmethod
     def setUpClass(cls):
         cls.skill = _doc("SKILL.md")
         cls.commands = _doc("SKILL-commands.md")
         cls.load = _section(cls.commands, "## `/dm:dnd load")
+        cls.save = _section(cls.commands, "## `/dm:dnd save`")
 
-    def test_load_never_reads_the_archive(self):
-        self.assertIn("Do NOT read `continuity-archive.md` at load", self.load)
+    def toggle(self) -> str:
+        return _section(self.commands, "## `/dm:dnd cold-archive on`")
 
-    def test_load_moves_an_old_archive_before_reading_state(self):
-        check = self.load.index("migrate_continuity_archive.py <campaign-name> --check")
-        self.assertIn("migrate_continuity_archive.py <campaign-name> --yes", self.load)
-        self.assertLess(check, self.load.index("Then read state.md"))
-        # The ruleset check comes first; none of its outcomes may jump past
-        # the move (an already-stamped campaign is the common case).
-        ruleset = self.load[self.load.index("migrate_ruleset.py <campaign-name> --check"):check]
-        self.assertNotIn("proceed to step 3", ruleset)
+    def test_the_flag_is_a_session_flag_off_by_default(self):
+        self.assertIn("`cold_archive: on|off` to `state.md → ## Session Flags`", self.toggle())
+        self.assertIn("**Default is off.**", self.toggle())
 
-    def test_load_says_what_to_do_when_the_move_fails(self):
-        move = self.load[self.load.index("**Continuity Archive move**"):self.load.index("3. **Read campaign ruleset**")]
-        self.assertIn("If the `--yes` run fails", move)
+    def test_turning_it_on_or_off_runs_the_script(self):
+        self.assertIn("migrate_continuity_archive.py <campaign-name> --on --yes", self.toggle())
+        self.assertIn("migrate_continuity_archive.py <campaign-name> --off --yes", self.toggle())
 
-    def test_save_writes_summaries_to_the_archive_file(self):
-        save = _section(self.commands, "## `/dm:dnd save`")
-        self.assertIn("write it to `continuity-archive.md`", save)
-        self.assertIn("`${CLAUDE_SKILL_DIR}/templates/continuity-archive.md`", save)
-        self.assertTrue((SKILL / "templates" / "continuity-archive.md").is_file())
+    def test_load_moves_nothing(self):
+        # Off loads exactly as before; on, state.md already holds the index.
+        self.assertNotIn("migrate_continuity_archive.py", self.load)
 
-    def test_a_past_event_is_looked_up_in_the_archive_file(self):
-        reread = self.skill[self.skill.index("**For a specific past event:**"):]
-        reread = reread[: reread.index("\n")]
-        self.assertIn("read `continuity-archive.md` first", reread)
-        save = _section(self.commands, "## `/dm:dnd save`")
-        self.assertIn("When a past detail surfaces mid-scene, check `continuity-archive.md` first", save)
+    def test_save_moves_new_summaries_when_on(self):
+        archival = self.save[self.save.index("**Session log archival"):]
+        archival = archival[: archival.index("```")]
+        self.assertIn("write it to `## Continuity Archive` in state.md", archival)
+        self.assertIn("`cold_archive: on`", archival)
+        self.assertIn("migrate_continuity_archive.py <campaign-name> --yes", archival)
 
-    def test_graph_init_reads_and_compresses_the_archive_file(self):
-        init = self.load[self.load.index("**Detect legacy.**"):self.load.index("Re-run scene-context")]
-        self.assertIn("`continuity-archive.md` has at least one `### Session N` entry", init)
-        self.assertIn("trim the existing entries in `continuity-archive.md`", init)
-        self.assertIn("Add a one-line note at the top of `continuity-archive.md`", init)
+    def test_every_read_of_past_entries_says_where_they_are_when_on(self):
+        sites = [
+            (self.skill, "**For a specific past event:**", "\n"),
+            (self.save, "When a past detail surfaces mid-scene", "\n"),
+            (self.load, "trim each archive entry surgically", "\n"),
+            (_section(self.commands, "## `/dm:dnd arc"), "Read `## DM Notes`, `## World State`", "\n"),
+            (_doc("SKILL-companions.md"), "drawing on `npcs-full.md`", "`session-log.md`:"),
+        ]
+        for text, start, end in sites:
+            span = text[text.index(start):]
+            span = span[: span.index(end)]
+            self.assertIn("`cold_archive: on`", span, start)
+            self.assertIn("`continuity-archive.md`", span, start)
 
-    def test_no_instruction_points_at_the_old_section(self):
-        # Every mention of the state.md section must be about the pointer, so
-        # it also names the file; otherwise it sends the DM to the old home.
-        for path in sorted(SKILL.glob("SKILL*.md")):
-            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                if "## Continuity Archive" in line:
-                    self.assertIn("continuity-archive.md", line, f"{path.name}:{n}")
+    def test_readme_documents_the_flag(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| `/dm:dnd cold-archive on` |", readme)
+        self.assertIn("| `/dm:dnd cold-archive off` |", readme)
 
     def test_search_docs_name_the_archive_key(self):
         search = _section(_doc("SKILL-scripts.md"), "## Campaign Search")
@@ -453,8 +643,11 @@ class NothingToMoveTests(_Campaign):
     def test_campaign_with_an_empty_archive_section(self):
         self.assert_untouched(HEAD + "## Continuity Archive\n\n" + TAIL)
 
-    def test_campaign_whose_archive_holds_only_a_placeholder(self):
-        self.assert_untouched(HEAD + "## Continuity Archive\n*(no archived sessions yet)*\n" + TAIL)
+    def test_campaign_whose_archive_holds_only_a_template_placeholder(self):
+        placeholder = "*(none yet)*"
+        self.assertIn("\n" + placeholder + "\n",
+                      (SKILL / "templates" / "state.md").read_text(encoding="utf-8"))
+        self.assert_untouched(HEAD + "## Continuity Archive\n" + placeholder + "\n" + TAIL)
 
 
 if __name__ == "__main__":

@@ -33,7 +33,7 @@ It also manages a deep web of campaign data without overloading the LLM — cohe
 - **DM instructions** — split across three files with staggered load timing; core rules always in the system prompt, script syntax and command procedures loaded once at session start
 - **Campaign data** — NPC roster indexed at load, full entries pulled only when a character becomes relevant; quest hooks and worldbuilding text in cold storage until called for
 - **Imported modules** — a published book is kept as a lazily-loaded corpus, not inlined: the act/chapter tree, quest/location bank, and per-chapter source text load on demand, so a long module runs chapter by chapter without sitting whole in context
-- **Session history** — archived as continuity summaries, not raw transcripts, in a file of their own that is read only when a past event comes up; full campaign history available for reference without front-loading token weight
+- **Session history** — archived as continuity summaries, not raw transcripts; full campaign history available for reference without front-loading token weight
 - **Compaction resilience** — a compact Live State Flags block in `state.md` anchors faction stances, player cover, and NPC dispositions; re-read at any claim to keep world continuity grounded in source files rather than Claude's increasingly lossy impression of them
 - **Autosave** — continuity (state flags, relationship graph, session tail) is checkpointed behind the scenes at scene boundaries and on a turn cadence, so a context compaction never loses your place; toggle with `/dm:dnd autosave on|off`, with an optional Stop hook for a deterministic per-turn backstop
 
@@ -204,6 +204,8 @@ Once loaded, type naturally — no `/dm:dnd` prefix needed. The DM interprets ev
 | `/dm:dnd autorun off` | Return to manual mode |
 | `/dm:dnd tutor on` | Enable tutor / learning mode for this session |
 | `/dm:dnd tutor off` | Disable tutor / learning mode |
+| `/dm:dnd cold-archive on` | Opt in: move the Continuity Archive out of `state.md` into a file read on demand, keeping one heading per session as an index (backs up `state.md` first) |
+| `/dm:dnd cold-archive off` | Move the archive back into `state.md`, where every load reads it (the default) |
 | `/dm:dnd data sync` | Rebuild bundled SRD dataset from upstream sources (only needed for new upstream content) |
 | `/dm:dnd data status` | Show current dataset record counts and upstream SHA |
 | `/dm:dnd update` | Pull latest skill changes from `origin/main` (refuses on dirty tree, fast-forward only) |
@@ -214,6 +216,14 @@ Once loaded, type naturally — no `/dm:dnd` prefix needed. The DM interprets ev
 | `/dm:dnd graph add-edge --from <id> --to <id> --type T --since N` | Record a relationship shift mid-session |
 | `/dm:dnd graph close-edge --id <id> --at-session N` | Mark an edge as ended (alliance broke, NPC moved away, etc.) |
 | `/dm:dnd graph extract [--last-session-only]` | Run a Haiku pass over session-log to propose new edges (review-then-apply) |
+
+### Cold archive (opt-in)
+
+Every archived session adds a 3–5 bullet summary to `state.md → ## Continuity Archive`, and `/dm:dnd load` reads `state.md` whole, so the load grows with the campaign. That is on purpose: it is the DM's long memory, why an NPC from session 4 can come back in session 20 and remember the party without anyone asking.
+
+`/dm:dnd cold-archive on` trades some of that recall for a lighter load. The summaries move to `continuity-archive.md`, read only when a past event comes up, and `state.md` keeps one `### Session N — date — label` heading per archived session, so the DM still sees at load what the file holds and when to open it. The command writes `cold_archive: on` to `## Session Flags` and backs up `state.md` first. `/dm:dnd cold-archive off` moves the summaries back. Off is the default: a campaign that never turns it on plays exactly as before.
+
+For scale: in one long-running campaign, `state.md`, archive included, grew from about 20 KB to 129 KB in two weeks of play, and all of it is read at every load.
 
 ---
 
@@ -820,7 +830,7 @@ ${CLAUDE_SKILL_DIR}/
 ├── npcs.md                   # NPC index with stat blocks and attitudes
 ├── session-log.md            # Session history and recaps (last 2 sessions; older archived)
 ├── session-log-archive.md    # Full session history archive
-├── continuity-archive.md     # 3–5 bullets per archived session — read on demand, never at load
+├── continuity-archive.md     # Only with cold_archive: on — archived session summaries, read on demand
 ├── session_tail.json         # Last session's display tail — replayed on load
 └── characters/
     ├── Aldric.md
