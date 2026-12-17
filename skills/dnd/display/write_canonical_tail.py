@@ -43,11 +43,12 @@ except Exception:
 def _resolve_campaign_root() -> Path:
     """Mirror paths.py logic without importing the skill (this script is
     self-contained so the SKILL-commands.md backstop can run even when
-    /dnd is dead)."""
-    env = os.environ.get("DND_CAMPAIGN_ROOT")
-    if env:
-        return Path(env).expanduser()
-    return Path.home() / ".claude" / "dnd" / "campaigns"
+    /dnd is dead): campaigns live in <data root>/campaigns/, where the data
+    root is DND_CAMPAIGN_ROOT (stripped, ~ expanded), or ~/.claude/dnd when it
+    is unset or blank."""
+    env = os.environ.get("DND_CAMPAIGN_ROOT", "").strip()
+    data_root = Path(env).expanduser().resolve() if env else Path.home() / ".claude" / "dnd"
+    return data_root / "campaigns"
 
 
 def main() -> int:

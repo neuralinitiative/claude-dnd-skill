@@ -190,6 +190,7 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --replace-players --json '{
 # sheet sub-keys: attacks, spells ({slots, save_dc, attack_bonus, cantrips, prepared} or null),
 # features ([{name, text}]), inventory ([strings])
 # sheet is optional — omit if you only need the stats sidebar without the full sheet modal
+# speed: a number means feet (30 → "30 ft"); a string with its own unit is shown as written ("9 m", "30 ft, fly 60 ft")
 
 # Partial updates (use whenever values change mid-session):
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --player Flerb --hp 7 12
@@ -249,6 +250,11 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --turn-clear
 # World time clock:
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --world-time \
   '{"date":"19 Ashveil 1312 AR","day_name":"Moonday","time":"morning","season":"Long Hollow","weather":"calm"}'
+
+# Remove one card (a companion who left, a card pushed under a wrong name). Every other card
+# stays. The exact name wins, otherwise case and stray spaces are ignored; repeat the flag for several cards.
+# Use it instead of `--replace-players` mid-session, which drops every card:
+python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --remove-player "Flerb"
 
 # Clear display (use push_stats.py, NOT curl — raw curl lacks the auth token in LAN mode):
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --clear
@@ -535,6 +541,8 @@ open https://localhost:5001                                  # open browser befo
 ```
 
 `start-display.sh` always force-kills any previous instance before starting — no manual pre-kill needed.
+
+**Port:** 5001 by default. When `DND_DISPLAY_PORT` is set, the display and every script that talks to it (`send.py`, `push_stats.py`, `autorun_wait.py`, `dice_player.py`) use that port instead, so the commands above need no flag. Use `localhost:${DND_DISPLAY_PORT:-5001}` in any URL you build by hand. See `display/README.md` → *Port*.
 
 **Load a campaign:**
 ```

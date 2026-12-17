@@ -43,7 +43,7 @@ _ROOT         = os.path.dirname(_HERE)
 SCRIPTS_DIR   = os.path.join(_ROOT, "scripts")
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
-from runtime_paths import rt          # resolves <data-root>/.runtime
+from runtime_paths import rt, display_port   # <data-root>/.runtime; DND_DISPLAY_PORT
 LOG_FILE      = rt("text_log.json")
 
 # SRD lookup module — degrades silently if dataset not built
@@ -60,6 +60,7 @@ import functools as _functools
 import script_ranges
 
 from paths import find_campaign as _find_campaign
+from name_registry import slug as _registry_slug
 from utf8io import read_text as _read_text
 
 # Audio module — degrades silently if numpy not installed
@@ -131,6 +132,11 @@ if _LAN_MODE:
     sys.argv.remove("--lan")   # prevent Flask from seeing an unknown flag
 if _TLS_MODE:
     sys.argv.remove("--tls")
+
+# Port 5001 unless DND_DISPLAY_PORT says otherwise; send.py, push_stats.py and
+# the other clients read the same variable, so a second display (or a test
+# one) can run beside a live table without either reaching the other.
+PORT: int = display_port()
 
 
 def _get_or_create_token() -> str:
@@ -691,6 +697,38 @@ _BOX_CHAR_STRIP = "╭╮╰╯│─┌┐└┘├┤┬┴┼━═║╔╗�
 _SPINNER_CHARS = set("✽⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◐◓◑◒◌◎●")
 _PROMPT_STARTS = ("❯", ">", "·", "▸", "ℹ", "✓", "⚠", "✗", "⟳", "↳")
 
+# Model/plan banner rows as the Claude CLI prints them: "Sonnet 4.5 · Claude
+# Max", "Opus 4.1 (1M context) · Claude Pro", "Claude Code v2.0.14",
+# "claude-sonnet-4-5-20250929" (also with a provider prefix, "@date", ":0" or
+# "[1m]"), "Model: Default (Opus 4.5)", "Welcome to Claude Code!". The row's
+# first piece decides. A full id, the product with its version, or a model
+# name with a point version is chrome on its own. A model name with a bare
+# number ("Opus 4") counts only when a plan or model name follows it, and a
+# plan word ("Professional", "Claude Max") never leads a banner row. Matching
+# the words anywhere in a line dropped narration: "a professional",
+# "an octopus", "recites a sonnet", "Professional · 2 gp/day".
+def _model_name(version: str) -> str:
+    """'Sonnet 4.5', 'Claude Opus 4.1', 'Claude 3.5 Sonnet', '… (1M context)'."""
+    return (rf"(?:(?:claude\s+)?(?:opus|sonnet|haiku)\s+\d{version}"
+            rf"|claude\s+\d{version}\s+(?:opus|sonnet|haiku))(?:\s*\([^()]*context\))?")
+
+
+_HEADER_PIECE = re.compile(
+    r"(?:model:\s*(?:default\s*\()?)?(?:"
+    + _model_name(r"\.\d+")
+    + r"|(?:[\w.]*[./])?claude-(?:\d|opus|sonnet|haiku)[\w.\-]*(?:@\d+)?(?::\d+)?(?:\[\w+\])?"
+    r"|claude\s*code(?:\s+v?\d+(?:\.\d+)*)?"
+    r"|welcome\s+to\s+claude\s+code(?:\s+research\s+preview)?!?"
+    r")\)?",
+    re.I,
+)
+_MODEL_PIECE = re.compile(_model_name(r"(?:\.\d+)?"), re.I)
+_PLAN_PIECE = re.compile(r"claude\s*(?:pro|max|team)|api\s+usage\s+billing|professional", re.I)
+# Separators between the pieces of a header or status row.
+_HEADER_SEP = re.compile(r"\s+[·•|]\s+|\s*│\s*")
+# The block-element logo beside the CLI banner (▐▛███▜▌) and its ✻ mark.
+_HEADER_LEAD = "".join(chr(cp) for cp in range(0x2580, 0x25A0)) + "✻ "
+
 
 def _handle_cr(text: str) -> str:
     """Handle carriage returns the way a real terminal would.
@@ -775,8 +813,13 @@ def _is_chrome(line: str) -> bool:
     if re.search(r"Tokens\s*\d|5hr:|7d:|Session:|Total:\s*\$", c):
         return True
 
-    # Model/plan header lines ("Sonnet 4.6", "Claude Pro", "Professional", etc.)
-    if re.search(r"Sonnet|Haiku|Opus|Claude\s*(Pro|Max|Team|Code)\b|Professional\b|claude-\d", c, re.I):
+    # Model/plan header rows ("Sonnet 4.6", "Opus 4.5 · Claude Max",
+    # "Claude Code v2.0.14"), never prose that mentions those words.
+    pieces = _HEADER_SEP.split(c.lstrip(_HEADER_LEAD), 2)
+    if _HEADER_PIECE.fullmatch(pieces[0]):
+        return True
+    if (len(pieces) > 1 and _MODEL_PIECE.fullmatch(pieces[0])
+            and (_PLAN_PIECE.fullmatch(pieces[1]) or _MODEL_PIECE.fullmatch(pieces[1]))):
         return True
 
     # Tool-use labels emitted by Claude CLI ("Bash command", "Read command", etc.)
@@ -1146,11 +1189,17 @@ _load_stats()
 _input_queue: list[dict] = []
 _input_lock = threading.Lock()
 
-# Pending DM-issued dice requests: request_id → {chars: set[str], meta: {...}, started_at: float}
+# Pending DM-issued dice requests:
+#   request_id → {chars: set[str], meta: {...}, started_at: float, results: [roll, ...]}
 # A request is "complete" when its chars set is empty (every prescribed player rolled).
-# send.py --wait polls GET /dice-request/<id> to know when the DM can move on.
+# send.py --wait polls GET /dice-request/<id> to know when the DM can move on, and
+# prints the rolls it returns.
 _dice_pending: dict = {}
 _dice_pending_lock = threading.Lock()
+# Rolls of the most recently completed requests (request_id → [roll, ...]), so a
+# poll that lands after the last roll still gets every value. Oldest dropped first.
+_dice_done: dict = {}
+_DICE_DONE_KEEP = 50
 
 
 def _dice_pending_snapshot() -> list:
@@ -1478,6 +1527,7 @@ def stats():
         return "", 204
 
     _effect_expire_events: list[dict] = []
+    removed: list = []
     with _stats_lock:
         if "players" in data:
             # replace_players=true wipes the list first — used on campaign load
@@ -1599,6 +1649,23 @@ def stats():
                         {k: v for k, v in incoming.items() if k not in _MUTATION_KEYS}
                     )
 
+        # remove_players drops just the named cards; every other card stays.
+        # The exact name wins; otherwise case and stray spaces are ignored, so a
+        # card pushed under a slightly wrong name can still be removed.
+        wanted_names = data.get("remove_players")
+        if isinstance(wanted_names, str):
+            wanted_names = [wanted_names]
+        if wanted_names and isinstance(wanted_names, list):
+            names = [p.get("name") for p in _current_stats.get("players", [])]
+            for wanted in wanted_names:
+                wanted = str(wanted)
+                hits = [n for n in names if n == wanted] or [
+                    n for n in names
+                    if str(n).strip().lower() == wanted.strip().lower()]
+                removed += [n for n in hits if n not in removed]
+            _current_stats["players"] = [
+                p for p in _current_stats.get("players", []) if p.get("name") not in removed]
+
         # turn_order replaces entirely (None = clear); also ticks round-based effects
         _effect_expire_events: list[dict] = []
         if "turn_order" in data:
@@ -1672,7 +1739,8 @@ def stats():
                 _autorun_cycle = None
         _broadcast({"autorun_waiting": bool(data["autorun_waiting"])})
         if not any(k in data for k in ("players", "turn_order", "world_time", "factions",
-                                        "quests", "replace_players", "sheet", "autorun_cycle")):
+                                        "quests", "replace_players", "remove_players", "sheet",
+                                        "autorun_cycle")):
             return "", 204
 
     if "autorun_cycle" in data:
@@ -1680,7 +1748,8 @@ def stats():
             _autorun_cycle = data["autorun_cycle"]
         _broadcast({"autorun_cycle": data["autorun_cycle"]})
         if not any(k in data for k in ("players", "turn_order", "world_time", "factions",
-                                        "replace_players", "sheet", "autorun_threshold")):
+                                        "replace_players", "remove_players", "sheet",
+                                        "autorun_threshold")):
             return "", 204
 
     if "autorun_threshold" in data:
@@ -1689,7 +1758,7 @@ def stats():
         _autorun_threshold = int(val) if val is not None else None
         _broadcast({"autorun_threshold": _autorun_threshold})
         if not any(k in data for k in ("players", "turn_order", "world_time", "factions",
-                                        "replace_players", "sheet")):
+                                        "replace_players", "remove_players", "sheet")):
             return "", 204
 
     # Write active campaign name so dm_help.py always reads the current campaign.
@@ -1724,7 +1793,8 @@ def stats():
             current = dict(_current_stats)
 
     _persist_stats()
-    _broadcast({"stats": current})
+    # Browsers merge incoming cards by name, so they are told which ones left.
+    _broadcast({"stats": current, **({"players_removed": removed} if removed else {})})
     # Broadcast any round-based effect expiries after the stats update
     for evt in _effect_expire_events:
         _broadcast({"effect_expired": evt})
@@ -2167,6 +2237,19 @@ def player_dice():
     suffix = f" — {label}" if label else ""
     text   = f"{character} rolls {spec}{mod_str}: {breakdown} = {total}{suffix}"
 
+    result = {
+        "character": character,
+        "spec": spec,
+        "modifier": modifier,
+        "advantage": adv,
+        "rolls": rolls,
+        "kept": kept,
+        "both": both,
+        "subtotal": subtotal,
+        "total": total,
+        "text": text,
+    }
+
     payload   = {"text": text, "dice": True}
     log_entry = {"text": text, "dice": True}
     try:
@@ -2185,7 +2268,8 @@ def player_dice():
     _broadcast(payload)
 
     # Correlate against any pending DM request. Case-insensitive match on the
-    # character name — drop them from the request's expected-rollers set.
+    # character name — drop them from the request's expected-rollers set and
+    # keep the roll for the DM's GET /dice-request/<id>.
     pending_changed = False
     if req_id:
         with _dice_pending_lock:
@@ -2195,25 +2279,17 @@ def player_dice():
                 matched = next((c for c in entry["chars"] if c.lower() == ci), None)
                 if matched is not None:
                     entry["chars"].discard(matched)
+                    entry["results"].append(result)
                     pending_changed = True
                     if not entry["chars"]:
                         _dice_pending.pop(req_id, None)
+                        _dice_done[req_id] = entry["results"]
+                        while len(_dice_done) > _DICE_DONE_KEEP:
+                            _dice_done.pop(next(iter(_dice_done)))
     if pending_changed:
         _broadcast({"dice_pending": _dice_pending_snapshot()})
 
-    return jsonify({
-        "character": character,
-        "spec": spec,
-        "modifier": modifier,
-        "advantage": adv,
-        "rolls": rolls,
-        "kept": kept,
-        "both": both,
-        "subtotal": subtotal,
-        "total": total,
-        "text": text,
-        "request_id": req_id or None,
-    }), 200
+    return jsonify(dict(result, request_id=req_id or None)), 200
 
 
 @app.route("/dice-request", methods=["POST"])
@@ -2266,6 +2342,7 @@ def dice_request():
                 "chars": set(trackable),
                 "meta": {"spec": spec, "modifier": modifier, "advantage": adv, "label": label, "dc": dc_val},
                 "started_at": time.time(),
+                "results": [],
             }
         _broadcast({"dice_pending": _dice_pending_snapshot()})
 
@@ -2294,21 +2371,24 @@ def dice_request():
 
 @app.route("/dice-request/<request_id>", methods=["GET"])
 def dice_request_status(request_id):
-    """Poll a dice request's completion state.
+    """Poll a dice request's completion state and the rolls made for it.
 
-    Returns 200 with {complete, pending, label, started_at}. A request that
-    never existed (or has already fully drained) reports complete=True with
-    an empty pending list — send.py --wait treats both identically.
+    Returns 200 with {complete, pending, results, label, started_at}. `results`
+    holds one entry per roll received so far, shaped like the
+    /player-input/dice response. A request that never existed (or was
+    cancelled) reports complete=True with empty pending and results lists.
     """
     if not _token_ok():
         return "Forbidden", 403
     with _dice_pending_lock:
         entry = _dice_pending.get(request_id)
         if entry is None or not entry["chars"]:
-            return jsonify({"complete": True, "pending": []}), 200
+            return jsonify({"complete": True, "pending": [],
+                            "results": _dice_done.get(request_id, [])}), 200
         return jsonify({
             "complete": False,
             "pending": sorted(entry["chars"]),
+            "results": entry["results"],
             "label": entry["meta"].get("label", ""),
             "started_at": entry["started_at"],
         }), 200
@@ -2316,13 +2396,18 @@ def dice_request_status(request_id):
 
 @app.route("/dice-request/<request_id>", methods=["DELETE"])
 def dice_request_cancel(request_id):
-    """Cancel a pending dice request (DM gave up waiting / moved on)."""
+    """Cancel a pending dice request (DM gave up waiting / moved on).
+
+    Returns 200 with {results}: the rolls the request got before the cancel,
+    so a roll that landed after the waiter's last poll is not lost.
+    """
     if not _token_ok():
         return "Forbidden", 403
     with _dice_pending_lock:
-        _dice_pending.pop(request_id, None)
+        entry = _dice_pending.pop(request_id, None)
+        results = list(entry["results"] if entry else _dice_done.get(request_id, []))
     _broadcast({"dice_pending": _dice_pending_snapshot(), "dice_request_cancelled": request_id})
-    return "", 204
+    return jsonify({"results": results}), 200
 
 
 @app.route("/character/<character>", methods=["GET"])
@@ -2330,12 +2415,14 @@ def get_character_sheet(character):
     """Return the markdown content of a PC sheet for the active campaign.
 
     Used by the phone's Character tab. Resolves the active campaign from
-    CAMP_FILE, then reads:
-        <DND_CAMPAIGN_ROOT>/campaigns/<campaign>/characters/<character>.md
+    CAMP_FILE, then reads the first file that exists of:
+        <DND_CAMPAIGN_ROOT>/campaigns/<campaign>/characters/<name>.md
+    where <name> is the character as given ("Ann Lee"), then its hyphen slug
+    (ann-lee), then the slug npc_rename.py gives a PC file (ann_lee).
 
-    Falls back to the global roster at ~/.claude/dnd/characters/<character>.md
-    if the campaign-side file is missing — useful when the character was just
-    imported but not yet replicated.
+    Falls back to the global roster at ~/.claude/dnd/characters/<name>.md,
+    same names, if no campaign-side file exists — useful when the character
+    was just imported but not yet replicated.
 
     Returns text/markdown so the phone can render in JS without server-side
     dependencies (no `markdown` lib required).
@@ -2358,10 +2445,21 @@ def get_character_sheet(character):
     camp = re.sub(r"[^A-Za-z0-9_-]", "", camp)[:50]
 
     root = os.environ.get("DND_CAMPAIGN_ROOT", os.path.expanduser("~/.claude/dnd"))
+    # The phone asks by display name ("Ann Lee"); sheets are often saved under
+    # a slug: ann-lee.md, or ann_lee.md, the name npc_rename.py --type pc
+    # gives the file. Try the name as given, then each slug. npc_rename slugs
+    # the full name ("Zoë Hart" -> zoë_hart), so this one is taken from the
+    # name as sent; slug() keeps only word characters and "_", so it can hold
+    # no path separator or dot.
+    names = []
+    for n in (safe, re.sub(r"[^a-z0-9]+", "-", safe.lower()).strip("-"),
+              _registry_slug(character[:100])):
+        if n and n not in names:
+            names.append(n)
     candidates = []
     if camp:
-        candidates.append(os.path.join(root, "campaigns", camp, "characters", f"{safe}.md"))
-    candidates.append(os.path.expanduser(f"~/.claude/dnd/characters/{safe}.md"))
+        candidates += [os.path.join(root, "campaigns", camp, "characters", f"{n}.md") for n in names]
+    candidates += [os.path.expanduser(f"~/.claude/dnd/characters/{n}.md") for n in names]
 
     for path in candidates:
         if os.path.isfile(path):
@@ -2753,13 +2851,13 @@ if __name__ == "__main__":
         pass
 
     if _LAN_MODE:
-        print(f"DnD DM Display — LAN mode (0.0.0.0:5001) [{scheme.upper()}]")
-        print(f"  Local:  {scheme}://localhost:5001")
+        print(f"DnD DM Display — LAN mode (0.0.0.0:{PORT}) [{scheme.upper()}]")
+        print(f"  Local:  {scheme}://localhost:{PORT}")
         print("  Token stored at:", TOKEN_FILE)
         print("  POST endpoints require X-DND-Token header (send.py/push_stats.py handle this automatically)")
         print()
     else:
-        print(f"DnD DM Display — Flask server starting on {scheme}://localhost:5001")
-        print(f"Open {scheme}://localhost:5001 in your browser, then Chromecast the tab.")
+        print(f"DnD DM Display — Flask server starting on {scheme}://localhost:{PORT}")
+        print(f"Open {scheme}://localhost:{PORT} in your browser, then Chromecast the tab.")
         print()
-    app.run(host=host, port=5001, threaded=True, debug=False, ssl_context=ssl_ctx)
+    app.run(host=host, port=PORT, threaded=True, debug=False, ssl_context=ssl_ctx)
