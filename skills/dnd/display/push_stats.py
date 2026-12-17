@@ -166,7 +166,9 @@ def main() -> None:
     parser.add_argument("--ability-scores", metavar="JSON",
                         help='Set ability scores: {"str":18,"dex":16,...} or {"str":{"score":18,"mod":"+4"},...} (requires --player)')
     parser.add_argument("--spells", metavar="JSON",
-                        help='Set spells inside the sheet tab: {"cantrips":["Mending"],"level1":["Cure Wounds"],...} (requires --player)')
+                        help='Set spells inside the sheet tab: {"cantrips":["Mending"],"prepared":["Cure Wounds",'
+                             '{"name":"Ember Lash","level":2,"desc":"..."}]}; a spell is a name or '
+                             '{name, level, desc} (requires --player)')
     parser.add_argument("--inspiration", metavar="BOOL",
                         help="Set Inspiration: true or false (requires --player)")
     parser.add_argument("--sheet", metavar="JSON",

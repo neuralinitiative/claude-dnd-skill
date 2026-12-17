@@ -154,7 +154,8 @@ updated from your own notes, briefly.
   `npcs-full.md` (create it first with `/dm:dnd npc <name>` if needed). Copy
   `${CLAUDE_SKILL_DIR}/templates/companion.md` to `campaigns/<name>/companions/<Slug>.md` and fill it **from
   the companion's point of view**, drawing on `npcs-full.md`, `state.md → ## Current Situation / ## Recent
-  Events / ## Continuity Archive` and `session-log.md`:
+  Events / ## Continuity Archive` (with `cold_archive: on`, its entries are in `continuity-archive.md`) and
+  `session-log.md`:
   - *Who I am* — voice and quirks, values, fears, and a **full PC-style stat block**: a real class and subclass
     (closest fit to the NPC's canon), at the **party's level** unless the player asks otherwise, using the
     campaign's ruleset. Keep the NPC's canon ability scores where they exist. Roll HP like a PC — max die + CON

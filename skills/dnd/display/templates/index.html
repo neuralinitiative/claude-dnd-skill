@@ -74,6 +74,12 @@
 <link rel="icon" type="image/png" sizes="32x32"  href="/icons/app_icon_32.png">
 <link rel="apple-touch-icon" sizes="180x180"      href="/icons/app_icon_180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/app_icon_192.png">
+<style id="spell-level-mark">
+  /* The level pushed with a sheet spell: a quieter suffix in the tag's own colour, every skin. */
+  .sm-spell-tag .sm-spell-lvl { font-size: 0.85em; opacity: 0.6; }
+  /* Vellum (no data-skin): IM Fell's old-style "2nd" reads as "and"; Cinzel, its label face, has lining figures. */
+  :root:not([data-skin]) .sm-spell-tag .sm-spell-lvl { font-family: 'Cinzel', serif; font-size: 0.75em; }
+</style>
 <style>
   /* IM Fell English draws U+0022 and U+0027 with the outline of a CLOSING
      curly quote, so a straight quote in narration ("Halt," he said) rendered
@@ -2101,73 +2107,93 @@
     text-align: center;
     padding: 8px 0;
   }
-  body.input-only #cp-body { width: 100%; }
-  body.input-only #cp-body h1 {
+  /* Markdown from _renderMarkdown, in the Sheet and the Notes panes alike. */
+  body.input-only #cp-body,
+  body.input-only #np-body { width: 100%; }
+  body.input-only #cp-body h1,
+  body.input-only #np-body h1 {
     color: #f4e2a8;
     font: 800 22px/1.2 ui-monospace, monospace;
     margin: 0 0 6px;
     border-bottom: 1px solid rgba(180,140,60,0.35);
     padding-bottom: 6px;
   }
-  body.input-only #cp-body h2 {
+  body.input-only #cp-body h2,
+  body.input-only #np-body h2 {
     color: #ffd98a;
     font: 700 17px/1.3 ui-monospace, monospace;
     margin: 20px 0 6px;
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
-  body.input-only #cp-body h3 {
+  body.input-only #cp-body h3,
+  body.input-only #np-body h3 {
     color: #d8c694;
     font: 700 15px/1.3 ui-monospace, monospace;
     margin: 14px 0 4px;
   }
-  body.input-only #cp-body p {
+  body.input-only #cp-body p,
+  body.input-only #np-body p {
     margin: 4px 0 10px;
     color: #c2b48a;
   }
-  body.input-only #cp-body strong { color: #f4e2a8; font-weight: 700; }
-  body.input-only #cp-body em     { color: #b8a26a; font-style: italic; }
-  body.input-only #cp-body ul {
+  body.input-only #cp-body strong,
+  body.input-only #np-body strong { color: #f4e2a8; font-weight: 700; }
+  body.input-only #cp-body em,
+  body.input-only #np-body em { color: #b8a26a; font-style: italic; }
+  body.input-only #cp-body ul,
+  body.input-only #np-body ul {
     list-style: none;
     padding-left: 0;
     margin: 4px 0 10px;
   }
-  body.input-only #cp-body li {
+  body.input-only #cp-body li,
+  body.input-only #np-body li {
     padding: 3px 0 3px 14px;
     position: relative;
   }
-  body.input-only #cp-body li::before {
+  body.input-only #cp-body li::before,
+  body.input-only #np-body li::before {
     content: '•';
     color: rgba(180,140,60,0.7);
     position: absolute;
     left: 2px;
     top: 3px;
   }
-  body.input-only #cp-body table {
+  body.input-only #cp-body table,
+  body.input-only #np-body table {
     width: 100%;
     border-collapse: collapse;
     margin: 6px 0 14px;
     font-size: 13px;
   }
   body.input-only #cp-body th,
-  body.input-only #cp-body td {
+  body.input-only #np-body th,
+  body.input-only #cp-body td,
+  body.input-only #np-body td {
     border: 1px solid rgba(180,140,60,0.25);
     padding: 6px 8px;
     text-align: left;
     color: #c2b48a;
   }
-  body.input-only #cp-body th {
+  body.input-only #cp-body th,
+  body.input-only #np-body th {
     background: rgba(180,140,60,0.12);
     color: #f4e2a8;
     font-weight: 700;
   }
-  body.input-only #cp-body tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
+  body.input-only #cp-body tr:nth-child(even) td,
+  body.input-only #np-body tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
   /* Numbered lists and quotes from _renderMarkdown. The bullet glyph above is
      for <ul> items; an <ol> item shows its number instead. */
-  body.input-only #cp-body ol { padding-left: 22px; margin: 4px 0 10px; }
-  body.input-only #cp-body ol > li { padding-left: 2px; }
-  body.input-only #cp-body ol > li::before { content: none; }
-  body.input-only #cp-body blockquote {
+  body.input-only #cp-body ol,
+  body.input-only #np-body ol { padding-left: 22px; margin: 4px 0 10px; }
+  body.input-only #cp-body ol > li,
+  body.input-only #np-body ol > li { padding-left: 2px; }
+  body.input-only #cp-body ol > li::before,
+  body.input-only #np-body ol > li::before { content: none; }
+  body.input-only #cp-body blockquote,
+  body.input-only #np-body blockquote {
     margin: 8px 0 12px;
     padding: 6px 12px;
     border-left: 3px solid rgba(180,140,60,0.55);
@@ -2302,6 +2328,35 @@
     padding: 14px 16px;
   }
   #dice-pad #dp-roll:disabled { opacity: 0.5; }
+  #dice-pad #dp-hold-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    opacity: 0.8;
+  }
+  /* Rolls held for the next message, as chips above the Move box. */
+  #held-rolls { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+  #held-rolls:empty { display: none; }
+  #held-rolls .held-roll {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 2px 2px 8px;
+    border: 1px solid rgba(180,140,60,0.45);
+    border-radius: 10px;
+    font: 400 12px/1.4 ui-monospace, monospace;
+    color: #d8c694;
+  }
+  #held-rolls .held-roll button {
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 14px;
+    line-height: 1;
+    padding: 2px 6px;
+    cursor: pointer;
+  }
 
   /* Slot-machine reel */
   #dp-reel-wrap {
@@ -2713,6 +2768,7 @@
   }
   :root[data-theme="light"] .staged-char { color: rgba(70, 50, 18, 0.9); }
   :root[data-theme="light"] .staged-text { color: rgba(40, 28, 14, 0.85); }
+  :root[data-theme="light"] #held-rolls .held-roll { color: rgba(70, 50, 18, 0.9); border-color: rgba(140, 95, 20, 0.5); }
 
   /* Action buttons — dark plate + cream text for affordance against parchment */
   :root[data-theme="light"] #stage-btn,
@@ -3588,6 +3644,47 @@
   body.input-only #phone-status.ps-sending{ opacity:.8; }
   body.input-only #phone-status.ps-resolving{ color:var(--e-accent, #FF7A2D); }
 </style>
+<style id="journal-notes">
+  /* Notes tab (phone only): the phone's own character's notes, laid out like
+     the Sheet pane, whose markdown styles it shares. Every other tab section
+     hides while it is open; the shared TV screen never shows it. */
+  #notes-pane { display: none; }
+  body.input-only #input-body[data-active-tab="notes"] [data-tab-section]:not([data-tab-section="notes"]) {
+    display: none !important;
+  }
+  body.input-only #input-body[data-active-tab="notes"] #notes-pane {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    padding: 12px 14px 24px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    color: #d8c694;
+    font: 400 14px/1.5 ui-monospace, monospace;
+  }
+  body.input-only #np-status {
+    color: rgba(180,140,60,0.5);
+    font-style: italic;
+    text-align: center;
+    padding: 8px 0;
+  }
+  body.input-only #np-status:empty { display: none; }
+  /* Four tabs share the bar. It stops short of the fixed ⚙ button
+     (#phone-settings: 42px wide, 10px from the edge) so no label sits under
+     it, and a tab may shrink below its label rather than push the bar off
+     the screen. */
+  body.input-only #dp-tabs { padding-right: calc(env(safe-area-inset-right) + 42px); }
+  body.input-only .dp-tab { min-width: 0; }
+  /* Editorial's Syne capitals are wide: size them to the screen so all four
+     fit from a 360px phone up. */
+  :root[data-skin="editorial"] body.input-only .dp-tab {
+    flex: 1 1 auto;
+    padding-left: 4px;
+    padding-right: 4px;
+    font-size: min(13px, 3.1vw);
+    letter-spacing: .06em;
+  }
+</style>
 <style id="fq-cards">
   /* Quests and factions as cards in the party sidebar, built by _fqQuestsHtml
      and _fqFactionsHtml. The whole text wraps (the old rows cut it off with an
@@ -3822,6 +3919,7 @@
       <button class="dp-tab active" data-tab="move" type="button">Move</button>
       <button class="dp-tab"        data-tab="roll" type="button">Roll</button>
       <button class="dp-tab"        data-tab="character" type="button">Sheet</button>
+      <button class="dp-tab"        data-tab="notes" type="button">Notes</button>
     </div>
     <div id="phone-status" data-tab-section="move"></div>
     <div id="staged-queue" data-tab-section="move"></div>
@@ -3829,6 +3927,7 @@
     <div id="char-tabs" data-tab-section="move">
       <button class="char-tab active" data-char="Everybody">Everybody</button>
     </div>
+    <div id="held-rolls" data-tab-section="move"></div>
     <textarea id="player-input-text" rows="2" placeholder="Enter action or dialogue…" maxlength="500"
               data-tab-section="move"></textarea>
     <div id="input-footer" data-tab-section="move">
@@ -3871,6 +3970,9 @@
                autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false">
       </div>
       <div class="dp-row">
+        <label id="dp-hold-row"><input id="dp-hold" type="checkbox" checked> Send with my next message</label>
+      </div>
+      <div class="dp-row">
         <button id="dp-roll">Roll</button>
       </div>
     </div>
@@ -3878,6 +3980,11 @@
     <div id="character-pane" data-tab-section="character">
       <div id="cp-status">Loading…</div>
       <div id="cp-body"></div>
+    </div>
+    <!-- Phone-only notes pane (Notes tab): this character's journal/<name>-notes.md -->
+    <div id="notes-pane" data-tab-section="notes">
+      <div id="np-status">Loading…</div>
+      <div id="np-body"></div>
     </div>
   </div>
 </div>
@@ -4524,6 +4631,11 @@ let currentCursor   = null;
 let _currentInlineEl = null;  // tracks open <em>/<strong> during typewriter
 let lastChunkTime   = Date.now();
 let idleTimer       = null;
+let _typeTimer      = null;   // the typewriter's next tick
+// Ids of the narration lines in the block being typed (or still queued for
+// it): not offered yet, as the block gets its play bar only when finished.
+let _feedTypingIds  = [];
+let _feedHeldNpcIds = [];     // NPC lines waiting for the typewriter, oldest first
 
 // ── Markdown segment parser ───────────────────────────────────────────────────
 // Converts a text string into typed queue items for the typewriter.
@@ -4731,7 +4843,7 @@ function typeNextChar() {
   if (currentCursor) currentCursor.classList.add('typing-cursor');
 
   scrollToBottom();
-  setTimeout(typeNextChar, charDelay);
+  _typeTimer = setTimeout(typeNextChar, charDelay);
 }
 
 function startTyping() {
@@ -4892,6 +5004,7 @@ function flushNewBlock() {
   if (currentEl) {
     _addBlockBadge(currentEl);
     _addTtsBar(currentEl);
+    _feedTypingIds = [];
     const div = document.createElement('div');
     div.className = 'divider';
     div.textContent = '✦';
@@ -4949,6 +5062,7 @@ function _flushForBlock() {
   if (currentEl) {
     _addBlockBadge(currentEl);
     _addTtsBar(currentEl);
+    _feedTypingIds = [];
   }
   currentEl = null;
   clearTimeout(idleTimer);
@@ -5101,6 +5215,7 @@ function renderNPCBlock(name, text, isReplay) {
 
 function _renderNPCBlockNow(name, text, isReplay) {
   _flushForBlock();
+  if (!isReplay) _feedHeldNpcIds.shift();   // held blocks are released in order
 
   const block = document.createElement('div');
   block.className = 'npc-block';
@@ -5343,10 +5458,18 @@ function renderXpBlock(xpData) {
 }
 
 // ── Replay batch (reconnect / session resume) ─────────────────────────
-function renderReplayBatch(items) {
+// Returns the narration blocks (those with a play bar) of the logged items
+// `missedIf(item)` accepts, each tagged with its id: the ones to read aloud.
+// None when `missedIf` is null (a fresh page).
+function renderReplayBatch(items, missedIf) {
+  // Every (re)connect replays the recent history, so the replay REPLACES the
+  // feed. Appending it added another copy of the transcript per reconnect.
+  _wipeFeedNow();
   flushNewBlock();
+  const starts = [];   // [index of the item's first block, item]
   items.forEach(item => {
     if (!item) return;
+    starts.push([textContent.children.length, item]);
     if (item.inspiration_award) {
       renderInspirationBlock(item.inspiration_award, item.reason || '');
       return;
@@ -5355,8 +5478,14 @@ function renderReplayBatch(items) {
       renderMilestoneBlock(item.milestone_award, item.label || 'Milestone', item.reason || '', true);
       return;
     }
+    if (item.milestone_spend) return;   // no feed block live either
     if (item.xp_award) {
       renderXpBlock(item.xp_award);
+      return;
+    }
+    if (item.effect_expired) {
+      const ev = item.effect_expired;
+      renderEffectExpiredBlock(ev.owner, ev.name, ev.was_concentration);
       return;
     }
     if (!item.text) return;
@@ -5384,12 +5513,48 @@ function renderReplayBatch(items) {
     }
   });
 
-  const div = document.createElement('div');
-  div.className = 'divider';
-  div.textContent = '✦';
-  textContent.appendChild(div);
+  const missed = [];
+  if (missedIf) {
+    const blocks = [...textContent.children];
+    starts.forEach(([at, item], i) => {
+      if (typeof item.id !== 'number' || !missedIf(item)) return;
+      const end = i + 1 < starts.length ? starts[i + 1][0] : blocks.length;
+      blocks.slice(at, end).forEach(b => {
+        if (!b.querySelector(':scope > .tts-bar')) return;
+        b.dataset.logId = item.id;
+        missed.push(b);
+      });
+    });
+  }
+
+  if (items.length) {   // an empty log replays nothing: no divider under nothing
+    const div = document.createElement('div');
+    div.className = 'divider';
+    div.textContent = '✦';
+    textContent.appendChild(div);
+  }
 
   scrollToBottom();
+  return missed;
+}
+
+// Empty the feed at once and stop the typewriter, so nothing from before
+// (a half-typed reveal, a block held back until it finished) carries on into
+// what replaces it.
+function _wipeFeedNow() {
+  charQueue        = [];
+  isTyping         = false;
+  _currentInlineEl = null;
+  currentCursor    = null;
+  currentEl        = null;
+  clearTimeout(idleTimer);
+  clearTimeout(_typeTimer);   // or its next tick starts a second loop on new text
+  _pendingBlocks = [];
+  _pendingSince  = 0;
+  _feedTypingIds = [];
+  _feedHeldNpcIds = [];
+  textContent.innerHTML = '';
+  userScrolledUp = false;   // the old scroll position went with the old feed
 }
 
 function clearDisplay(then) {
@@ -5916,6 +6081,33 @@ function openSheet(name) {
   }
 
   // Spells
+  // A spell is a plain name, or an object {name, level?, desc?} for a spell
+  // the SRD lacks (homebrew) or one the DM wants described their own way.
+  function _smSpellItem(s, cls) {
+    const obj = (s && typeof s === 'object') ? s : null;
+    const name = obj ? String(obj.name || '') : s;
+    if (!name) return null;   // nothing to show or look up (a mistyped "name" key)
+    const tag = document.createElement('span');
+    tag.className = cls;
+    tag.textContent = name;
+    tag.dataset.srdName = name; tag.dataset.srdCategory = 'spell';
+    // One reading of the level for the tag and the modal: a digit, '0' for a
+    // cantrip, from 2, "2", "2nd" or "cantrip"; '' when there is none to read.
+    const raw = obj && obj.level != null ? String(obj.level).trim() : '';
+    const n = /^cantrip/i.test(raw) ? 0 : parseInt(raw, 10);
+    const lvl = n >= 0 && n <= 9 ? String(n) : '';
+    if (obj && obj.desc) {
+      tag.dataset.spellDesc = String(obj.desc);
+      tag.dataset.spellLevel = lvl;
+    }
+    if (lvl && lvl !== '0') {   // cantrips already sit under their own label
+      const mark = document.createElement('span');
+      mark.className = 'sm-spell-lvl';
+      mark.textContent = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'][+lvl];
+      tag.append(' ', mark);
+    }
+    return tag;
+  }
   if (sheet.spells) {
     const sp = sheet.spells;
     content.appendChild(_smDivider());
@@ -5950,13 +6142,7 @@ function openSheet(name) {
       content.appendChild(lbl);
       const grid = document.createElement('div');
       grid.className = 'sm-spell-grid';
-      sp.cantrips.forEach(s => {
-        const tag = document.createElement('span');
-        tag.className = 'sm-spell-tag cantrip';
-        tag.textContent = s;
-        tag.dataset.srdName = s; tag.dataset.srdCategory = 'spell';
-        grid.appendChild(tag);
-      });
+      grid.append(...sp.cantrips.map(s => _smSpellItem(s, 'sm-spell-tag cantrip')).filter(Boolean));
       content.appendChild(grid);
     }
     if (sp.prepared && sp.prepared.length) {
@@ -5966,13 +6152,7 @@ function openSheet(name) {
       content.appendChild(lbl);
       const grid = document.createElement('div');
       grid.className = 'sm-spell-grid';
-      sp.prepared.forEach(s => {
-        const tag = document.createElement('span');
-        tag.className = 'sm-spell-tag';
-        tag.textContent = s;
-        tag.dataset.srdName = s; tag.dataset.srdCategory = 'spell';
-        grid.appendChild(tag);
-      });
+      grid.append(...sp.prepared.map(s => _smSpellItem(s, 'sm-spell-tag')).filter(Boolean));
       content.appendChild(grid);
     }
   }
@@ -6065,7 +6245,11 @@ document.getElementById('sheet-modal').addEventListener('click', e => {
 });
 
 // ── SRD lookup modal ──────────────────────────────────────────────────────────
-function openSrdModal(name, category, level) {
+// custom (optional): {name, level, desc} pushed with a sheet spell. Its
+// description is shown as given, with no lookup.
+let _srdOpenSeq = 0;   // a lookup reply for an earlier open must not land on a later one
+function openSrdModal(name, category, level, custom) {
+  const seq = ++_srdOpenSeq;
   const modal = document.getElementById('srd-modal');
   const body  = document.getElementById('srd-body');
   const badge = document.getElementById('srd-category-badge');
@@ -6074,12 +6258,24 @@ function openSrdModal(name, category, level) {
   modal.classList.add('open');
   document.getElementById('srd-panel').scrollTop = 0;
 
+  if (custom && custom.desc) {
+    const cl = custom.level;
+    const lvlTxt = !cl ? '' : (cl === '0' ? 'Cantrip' : 'Level ' + cl);
+    badge.textContent = 'spells';   // the badge an SRD spell gets
+    // Pushed text is data: escape it like the SRD text below.
+    body.innerHTML = `<div class="srd-title">${_esc(String(custom.name || name))}</div>`
+      + (lvlTxt ? `<div class="srd-meta">${_esc(lvlTxt)}</div>` : '')
+      + `<div class="srd-desc">${_esc(String(custom.desc))}</div>`;
+    return;
+  }
+
   const params = new URLSearchParams({ name });
   if (category) params.set('category', category);
   if (level)    params.set('level', level);
   fetch('/srd-lookup?' + params)
     .then(r => r.json())
     .then(data => {
+      if (seq !== _srdOpenSeq) return;
       if (!data.found) {
         // The label travels with the URL, because the destination is not always
         // the same reference and a link should say where it goes before it is
@@ -6130,6 +6326,7 @@ function openSrdModal(name, category, level) {
       body.innerHTML = html;
     })
     .catch(() => {
+      if (seq !== _srdOpenSeq) return;
       body.innerHTML = '<div id="srd-not-found">Lookup unavailable — is the display running?</div>';
     });
 }
@@ -6159,7 +6356,10 @@ document.getElementById('sheet-content').addEventListener('click', e => {
     const m = pd.class.match(/\b(\d+)\s*$/);
     if (m) level = parseInt(m[1]);
   }
-  openSrdModal(el.dataset.srdName, el.dataset.srdCategory || '', level);
+  const custom = el.dataset.spellDesc
+    ? { name: el.dataset.srdName, level: el.dataset.spellLevel, desc: el.dataset.spellDesc }
+    : undefined;
+  openSrdModal(el.dataset.srdName, el.dataset.srdCategory || '', level, custom);
 });
 
 // Delegated listener — catches clicks on any .sb-player card even after DOM rebuilds
@@ -6817,6 +7017,7 @@ function _ttsBrowserSpeak(btn, text) {
       btn.setAttribute('aria-label', 'Listen to narration');
       _ttsActivePlayBtn = null;
     }
+    _ttsReadNext();
   };
   last.onend = done;
   last.onerror = done;
@@ -6862,7 +7063,7 @@ async function _ttsPlayBlock(btn, blockEl) {
   if (btn.classList.contains('tts-playing')) { _ttsStopActive(); return; }
   _ttsStopActive();
   const text = _ttsExtractText(blockEl);
-  if (!text) return;
+  if (!text) { _ttsReadNext(); return; }   // nothing to read: a catch-up goes on
 
   if (!_ttsServerOk && _TTS_HAS_BROWSER) { _ttsBrowserSpeak(btn, text); return; }
 
@@ -6906,7 +7107,7 @@ async function _ttsPlayBlock(btn, blockEl) {
     _ttsActiveSource = source;
 
     source.onended = () => {
-      if (_ttsActiveSource === source) {
+      if (_ttsActiveSource === source) {   // played to the end, not stopped
         _ttsActiveSource = null;
         if (_ttsActivePlayBtn === btn) {
           btn.innerHTML = _SVG_SPEAKER;
@@ -6914,6 +7115,7 @@ async function _ttsPlayBlock(btn, blockEl) {
           btn.setAttribute('aria-label', 'Listen to narration');
           _ttsActivePlayBtn = null;
         }
+        _ttsReadNext();
       }
     };
     source.start(0);
@@ -6937,6 +7139,7 @@ async function _ttsPlayBlock(btn, blockEl) {
         }
       }, 3000);
       _ttsActivePlayBtn = null;
+      _ttsReadNext();   // a missed block that can't play: go on to the next
     }
     _ttsActiveSource = null;
   }
@@ -6986,6 +7189,33 @@ function _ttsBuildVoiceMenu() {
   return menu;
 }
 
+// Above 0 while a replay (history) is rendered (see connect()): replayed
+// blocks get their play button but Auto Narrate leaves them alone. Otherwise
+// every reconnect asked /tts for every replayed block at once, and each clip
+// cut off the one before. The catch-up below reads the ones this page missed.
+let _ttsSuppressAuto = 0;
+
+// Narration that arrived while the stream was down (see connect()), read
+// aloud oldest first: each block when the one before has played to its end.
+// A tap on a play button, or new narration, ends the run.
+let _ttsCatchUp = [];
+function _ttsReadInOrder(blocks) {
+  _ttsCatchUp = blocks;
+  if (!_ttsPlaying()) _ttsReadNext();   // else the clip playing starts it when it ends
+}
+// A clip is really playing: not still loading (its request may hang on a
+// socket the sleep killed) and not frozen in a context the sleep suspended.
+function _ttsPlaying() {
+  if (_ttsActiveSource) return !!_ttsCtx && _ttsCtx.state === 'running';
+  return !!_ttsUtterance && _TTS_HAS_BROWSER && speechSynthesis.speaking;
+}
+function _ttsReadNext() {
+  const blockEl = _ttsCatchUp.shift();
+  if (!blockEl || !_ttsAutoNarrate) { _ttsCatchUp = []; return; }
+  const btn = blockEl.querySelector('.tts-play-btn');
+  if (btn) _ttsPlayBlock(btn, blockEl);
+}
+
 function _addTtsBar(blockEl) {
   if (!_TTS_AVAILABLE || !blockEl) return;
   if (blockEl.querySelector(':scope > .tts-bar')) return;  // already added
@@ -6997,7 +7227,11 @@ function _addTtsBar(blockEl) {
   playBtn.className = 'tts-play-btn';
   playBtn.innerHTML = _SVG_SPEAKER;
   playBtn.setAttribute('aria-label', 'Listen to narration');
-  playBtn.addEventListener('click', e => { e.stopPropagation(); _ttsPlayBlock(playBtn, blockEl); });
+  playBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    _ttsCatchUp = [];   // the player chose what to hear
+    _ttsPlayBlock(playBtn, blockEl);
+  });
   bar.appendChild(playBtn);
 
   const voiceBtn = document.createElement('button');
@@ -7018,7 +7252,8 @@ function _addTtsBar(blockEl) {
 
   blockEl.appendChild(bar);
 
-  if (_ttsAutoNarrate) {
+  if (_ttsAutoNarrate && !_ttsSuppressAuto) {
+    _ttsCatchUp = [];   // new narration: the older missed blocks are past
     // Defer one tick so the bar is in the DOM before triggering the click path
     setTimeout(() => _ttsPlayBlock(playBtn, blockEl), 0);
   }
@@ -7466,10 +7701,84 @@ function _handleStagedInputs(data) {
   _renderStagedQueue(data);
 }
 
+// ── Held rolls: "Send with my next message" ─────────────────────────
+// With the dice pad's box ticked, a roll stays on the phone as a chip above
+// the Move box and goes with this phone's next message, in the move's own
+// request, so the DM reads the roll with the action it was for rather than a
+// turn about the roll alone. Unticked, a roll goes to the DM at once; a roll
+// the DM asked for (a dice request) always does, since the DM is waiting.
+// The box is remembered per browser in localStorage["dnd-roll-hold"]; the held
+// rolls per tab in sessionStorage["dnd-held-rolls"], so a phone that reloads
+// after sleeping keeps them and no other tab sends them too. Storage can throw
+// (blocked site data), which only loses the memory. The newest five are kept,
+// as the display takes no more with one move.
+const _HELD_ROLLS_MAX = 5;
+let _heldRolls = [];   // {text, shown}, oldest first
+try {
+  const saved = JSON.parse(sessionStorage.getItem('dnd-held-rolls') || '[]');
+  if (Array.isArray(saved)) {
+    _heldRolls = saved.filter(r => r && typeof r.text === 'string')
+      .map(r => ({ text: r.text, shown: String(r.shown || r.text) })).slice(-_HELD_ROLLS_MAX);
+  }
+} catch (_) {}
+const _holdBox = document.getElementById('dp-hold');
+if (_holdBox) {
+  try {
+    const saved = localStorage.getItem('dnd-roll-hold');
+    if (saved !== null) _holdBox.checked = saved === '1';
+  } catch (_) {}
+  _holdBox.addEventListener('change', () => {
+    try { localStorage.setItem('dnd-roll-hold', _holdBox.checked ? '1' : '0'); } catch (_) {}
+  });
+}
+function _rollHoldOn() { return !!(_holdBox && _holdBox.checked); }
+// A chip's label, from the roll's text ("Mira rolls 1d20+5: [12] +5 = 17 —
+// Stealth" → "d20+5 = 17 Stealth"), the same for a new roll and a returned one.
+function _rollShown(text) {
+  const m = / rolls (\d+d\d+)([+-]\d+)?: .*? = (-?\d+)(?: — (.*))?$/.exec(text);
+  return m ? `${m[1].replace(/^1d/, 'd')}${m[2] || ''} = ${m[3]}${m[4] ? ' ' + m[4] : ''}` : text;
+}
+function _holdRoll(result) {
+  _heldRolls = _heldRolls.concat([{ text: result.text, shown: _rollShown(result.text) }]).slice(-_HELD_ROLLS_MAX);
+  _renderHeldRolls();
+}
+// A withdrawn move's rolls, as the display hands them back: chips again.
+function _restoreHeldRolls(texts) {
+  const back = (Array.isArray(texts) ? texts : []).map(t => String(t))
+    .map(text => ({ text, shown: _rollShown(text) }));
+  _heldRolls = back.concat(_heldRolls).slice(-_HELD_ROLLS_MAX);
+  _renderHeldRolls();
+}
+function _dropHeldRolls(gone) {
+  _heldRolls = _heldRolls.filter(r => !gone.includes(r));
+  _renderHeldRolls();
+}
+function _renderHeldRolls() {
+  try { sessionStorage.setItem('dnd-held-rolls', JSON.stringify(_heldRolls)); } catch (_) {}
+  const box = document.getElementById('held-rolls');
+  if (!box) return;
+  box.textContent = '';
+  _heldRolls.forEach(r => {
+    const chip = document.createElement('span');
+    chip.className = 'held-roll';
+    chip.title = r.text;
+    chip.textContent = r.shown;
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.textContent = '×';
+    x.setAttribute('aria-label', 'Remove this roll');
+    x.addEventListener('click', () => _dropHeldRolls([r]));
+    chip.appendChild(x);
+    box.appendChild(chip);
+  });
+}
+_renderHeldRolls();
+
 // ── Stage an action ───────────────────────────────────────────────
 async function _stageAction() {
   const text = _inputText.value.trim();
   if (!text) return;
+  const rolls = _heldRolls.slice();   // held rolls go with this message
   _stageBtn.disabled = true;
   _stageBtn.textContent = '…';
   _setPhoneStatus('sending');
@@ -7486,7 +7795,7 @@ async function _stageAction() {
       const res = await fetch('/player-input/stage', {
         method: 'POST',
         headers: _authHeaders(),
-        body: JSON.stringify({ character: _selectedChar, text }),
+        body: JSON.stringify({ character: _selectedChar, text, rolls: rolls.map(r => r.text) }),
       });
       _lastStatus = res.status;
       if (res.status === 202) {
@@ -7499,6 +7808,7 @@ async function _stageAction() {
       if (res.ok) {
         localStorage.removeItem('dnd_staged_input');
         localStorage.removeItem('dnd_awaiting_approval');
+        _dropHeldRolls(rolls);
         _inputText.value = '';
         _toggleReady(_selectedChar);   // one-tap: staging immediately sends to the DM
         _setPhoneStatus('sent');
@@ -7541,11 +7851,12 @@ async function _toggleReady(char) {
 // ── Remove a staged entry ────────────────────────────────────────
 async function _unstageAction(char) {
   try {
-    await fetch('/player-input/unstage', {
+    const res = await fetch('/player-input/unstage', {
       method: 'POST',
       headers: _authHeaders(),
       body: JSON.stringify({ character: char }),
     });
+    if (res.status === 200) _restoreHeldRolls((await res.json()).rolls);
   } catch (_) { /* silently ignore */ }
 }
 
@@ -7839,6 +8150,40 @@ if (_controlsBtn) {
 
 let evtSource = null;
 let reconnectDelay = 1000;
+let _retryTimer = null;   // the reconnect onerror scheduled, if any
+
+// The newest log id (see the server's _append_log) this page has shown, or
+// null before its first replay. A reconnect's replay compares against it to
+// find the narration that arrived while the stream was down.
+let _feedSeenId = null;
+function _noteSeen(id) {
+  if (typeof id === 'number' && id > (_feedSeenId || 0)) _feedSeenId = id;
+}
+// Missed: newer than anything received, or received but not offered yet:
+// still typing or held back when the feed is rebuilt, or still waiting in
+// the catch-up when the stream dropped again.
+function _feedMissedIf() {
+  if (_feedSeenId == null) return null;   // a fresh page missed nothing
+  const seen = _feedSeenId;
+  const unread = new Set([..._feedTypingIds, ..._feedHeldNpcIds,
+                          ..._ttsCatchUp.map(b => Number(b.dataset.logId))]);
+  return id => id > seen || unread.has(id);
+}
+// Each block a catch-up reads is a paid /tts call, and a phone that slept
+// through a long stretch would read all of it: read only the newest few, and
+// only those logged in the last few minutes. The older missed blocks stay on
+// screen, unread.
+const _CATCH_UP_MAX_BLOCKS = 5;
+const _CATCH_UP_WINDOW_MS  = 10 * 60 * 1000;
+// The missed lines a catch-up may read. Their age is the server's clock at
+// the replay (`now`) minus the time each line was logged (`ts`), not its id:
+// after a restart with the clock set back, ids go on from the log, one more
+// than the last, ahead of the clock. The server's clock, not the page's,
+// so a phone whose clock is off reads the same lines.
+function _catchUpIf(missedIf, now) {
+  if (!missedIf) return null;
+  return item => missedIf(item.id) && now - item.ts <= _CATCH_UP_WINDOW_MS;
+}
 
 function connect() {
   // Announce this client's bound character (phones only) so the server can tell
@@ -7947,13 +8292,21 @@ function connect() {
       if (turnSectionEl) turnSectionEl.style.display = 'none';
       _sidebarBtn.classList.remove('visible');
       _setSidebarVisible(true);   // reset to visible for next campaign
+      _ttsCatchUp = [];           // the old campaign's missed blocks are not read on
       clearDisplay();
     }
     if (payload.replay_batch) {
-      renderReplayBatch(payload.replay_batch);
+      let missed = [];
+      _ttsSuppressAuto++;
+      try { missed = renderReplayBatch(payload.replay_batch, _catchUpIf(_feedMissedIf(), payload.now)); } finally { _ttsSuppressAuto--; }
+      _feedSeenId = _feedSeenId || 0;   // a replay was shown: from now on, newer ids are news
+      payload.replay_batch.forEach(item => _noteSeen(item && item.id));
+      _ttsReadInOrder(missed.slice(-_CATCH_UP_MAX_BLOCKS));
     }
+    _noteSeen(payload.id);
     if (payload.replay) {
-      renderReplay(payload.replay);  // legacy fallback
+      _ttsSuppressAuto++;
+      try { renderReplay(payload.replay); } finally { _ttsSuppressAuto--; }  // legacy fallback
     }
     if (payload.scene) {
       applyScene(payload.scene);
@@ -7977,6 +8330,7 @@ function connect() {
       } else if (payload.player) {
         renderPlayerBlock(payload.player, payload.text);
       } else if (payload.npc) {
+        if (typeof payload.id === 'number') _feedHeldNpcIds.push(payload.id);   // before: it may render at once
         renderNPCBlock(payload.npc, payload.text);
       } else if (payload.dice) {
         renderDiceBlock(payload.text);
@@ -7984,13 +8338,14 @@ function connect() {
         renderTutorBlock(payload.text);
       } else {
         handleIncomingText(payload.text);
+        if (typeof payload.id === 'number') _feedTypingIds.push(payload.id);   // after: it may flush the block before
       }
     }
   };
 
   evtSource.onerror = () => {
     evtSource.close();
-    setTimeout(() => {
+    _retryTimer = setTimeout(() => {
       reconnectDelay = Math.min(reconnectDelay * 1.5, 3000);
       connect();
     }, reconnectDelay);
@@ -7998,6 +8353,32 @@ function connect() {
 }
 
 connect();
+
+// A phone that sleeps or backgrounds the tab (iOS Safari especially) can come
+// back with an EventSource that still reports OPEN but receives nothing, and
+// onerror never fires, so the feed silently freezes. Reopen the stream when
+// the page comes back; the server's replay then rebuilds the feed.
+const _RESUME_RECONNECT_MS = 10000;   // hidden longer than this → reopen
+let _hiddenSince = 0;
+let _resumedAt = 0;
+function _reconnectStream() {
+  // One wake often fires two of these events (visibilitychange with online
+  // or pageshow); each reconnect costs a full replay, so reopen once.
+  if (Date.now() - _resumedAt < 2000) return;
+  _resumedAt = Date.now();
+  clearTimeout(_retryTimer);   // or a retry already scheduled opens a second stream
+  if (evtSource) evtSource.close();
+  connect();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { _hiddenSince = Date.now(); return; }
+  if (_hiddenSince && Date.now() - _hiddenSince > _RESUME_RECONNECT_MS) _reconnectStream();
+  _hiddenSince = 0;
+});
+// Restored from the back/forward cache: the old stream is gone.
+window.addEventListener('pageshow', e => { if (e.persisted) _reconnectStream(); });
+// The network is back: a stream opened before it dropped may be dead.
+window.addEventListener('online', _reconnectStream);
 
 // ── Input-only mode for mobile players ───────────────────────────────────
 // Triggered by either:
@@ -8286,7 +8667,7 @@ function _initInputTabs() {
 }
 
 function _setActiveTab(tab) {
-  if (tab !== 'move' && tab !== 'roll' && tab !== 'character') return;
+  if (tab !== 'move' && tab !== 'roll' && tab !== 'character' && tab !== 'notes') return;
   const body = document.getElementById('input-body');
   if (!body) return;
   body.dataset.activeTab = tab;
@@ -8302,6 +8683,67 @@ function _setActiveTab(tab) {
   // each subsequent open so HP / slots / conditions stay current with the
   // campaign file (which the DM updates between turns).
   if (tab === 'character') _loadCharacterSheet();
+  // Notes: read now, then again while the tab stays open, so a note the DM
+  // writes shows up without a reload.
+  clearInterval(_notesPoll);
+  if (tab === 'notes') {
+    _loadPhoneNotes();
+    _notesPoll = setInterval(_loadPhoneNotes, 20000);
+  }
+}
+
+// The character this phone plays: ?char= / ?character=, else the name typed
+// on the Roll tab.
+function _phoneCharacter() {
+  const qp = new URLSearchParams(location.search);
+  return (qp.get('char') || qp.get('character')
+          || localStorage.getItem('dnd_player_name')
+          || '').trim();
+}
+
+// ── Notes pane (Notes tab) ───────────────────────────────────────────────
+// The phone's own character's notes, journal/<name>-notes.md, rendered like
+// the sheet. The server strips their hidden parts (%% … %%) before sending.
+let _notesPoll = null;
+let _notesMd = null;   // the text on screen, so an unchanged poll leaves it be
+let _notesAsked = 0;   // numbers each load: only the newest one may render
+async function _loadPhoneNotes() {
+  const status = document.getElementById('np-status');
+  const bodyEl = document.getElementById('np-body');
+  if (!status || !bodyEl) return;
+  const asked = ++_notesAsked;
+  const ch = _phoneCharacter();
+  if (!ch) {
+    status.textContent = 'No character bound — open with ?char=<Name>';
+    bodyEl.innerHTML = '';
+    _notesMd = null;
+    return;
+  }
+  if (_notesMd === null) status.textContent = 'Loading…';
+  try {
+    const res = await fetch(`/journal/notes/${encodeURIComponent(ch)}`, {
+      headers: _authHeaders(), cache: 'no-store',
+    });
+    // Loads can overlap (a poll while the tab reopens): a slower, older
+    // answer must not replace a newer one.
+    if (asked !== _notesAsked) return;
+    if (!res.ok) {
+      status.textContent = res.status === 404
+        ? 'No notes yet. Ask the DM to note something for you.'
+        : `Could not load notes (${res.status})`;
+      bodyEl.innerHTML = '';
+      _notesMd = null;
+      return;
+    }
+    const md = await res.text();
+    if (asked !== _notesAsked) return;
+    status.textContent = '';
+    if (md === _notesMd) return;
+    _notesMd = md;
+    bodyEl.innerHTML = _renderMarkdown(md);
+  } catch (e) {
+    if (asked === _notesAsked) status.textContent = `Network error — ${e.message || e}`;
+  }
 }
 
 // ── Character sheet pane (Sheet tab) ─────────────────────────────────────
@@ -8309,11 +8751,7 @@ async function _loadCharacterSheet() {
   const status = document.getElementById('cp-status');
   const bodyEl = document.getElementById('cp-body');
   if (!status || !bodyEl) return;
-  // Resolve the character: prefer ?char= / ?character=, then localStorage / typed name.
-  const _qpCh = new URLSearchParams(location.search);
-  const ch = (_qpCh.get('char') || _qpCh.get('character')
-              || localStorage.getItem('dnd_player_name')
-              || '').trim();
+  const ch = _phoneCharacter();
   if (!ch) {
     status.textContent = 'No character bound — open with ?char=<Name>';
     bodyEl.innerHTML = '';
@@ -8627,13 +9065,15 @@ function _initDicePad() {
     // Kick off spin animation immediately so the phone feels responsive,
     // then await the authoritative server roll.
     const spinPromise = spin(faces);
+    // Held for the next message unless the DM asked for this roll.
+    const hold = !_activeRequestId && _rollHoldOn();
     let result = null;
     try {
       const res = await fetch('/player-input/dice', {
         method: 'POST',
         headers: _authHeaders(),
         body: JSON.stringify({
-          character, spec, modifier: mod, advantage: adv, label,
+          character, spec, modifier: mod, advantage: adv, label, hold,
           request_id: _activeRequestId || undefined,
         }),
       });
@@ -8662,6 +9102,7 @@ function _initDicePad() {
                      ` &nbsp;→&nbsp; <span class="total">${result.total}</span>` +
                      (result.both ? ` &nbsp;<span style="opacity:.7">(${result.both.join(' / ')} ${result.advantage})</span>` : '');
     if (navigator.vibrate) navigator.vibrate(30);
+    if (hold) _holdRoll(result);
     rollBtn.classList.remove('pulse');
     if (boundEl) {
       // Clear the inline request line once the roll has been resolved.
