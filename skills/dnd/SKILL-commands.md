@@ -7,19 +7,23 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
 ---
 
 ## `/dm:dnd new <campaign-name> [theme]`
-1. **Session setup — call `AskUserQuestion`** with **two questions**:
+1. **Session setup — call `AskUserQuestion`** with **three questions**:
 
    **Q1 *"Display & input mode?"***
    - `No display` → continue without display.
-   - `Display (local)` → `bash ${CLAUDE_SKILL_DIR}/display/start-display.sh`, print URL, set `_display_running = true`, then `python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --clear`.
-   - `Display (LAN)` → `bash ${CLAUDE_SKILL_DIR}/display/start-display.sh --lan`, print both URLs, set `_display_running = true`, then `--clear` as above.
+   - `Display (local)` → `bash ${CLAUDE_SKILL_DIR}/display/start-display.sh`, print URL, set `_display_running = true`, then `python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --clear --set-campaign ""`: a blank screen and no active campaign, so the setup rolls of steps 2–13 go into no campaign's tail or game log. Step 14 points the display at the new campaign.
+   - `Display (LAN)` → `bash ${CLAUDE_SKILL_DIR}/display/start-display.sh --lan`, print both URLs, set `_display_running = true`, then `push_stats.py --clear --set-campaign ""` as above.
    - `Display + autorun (LAN)` → as **Display (LAN)**, and write `autorun: true` to `state.md → ## Session Flags`.
 
    **Q2 *"Dice rolls?"*** — set how PC d20s are handled (see SKILL.md "Dice convention"):
    - `Players roll their own` (default) → write `roll_mode: players` to `state.md → ## Session Flags`. You will call for each PC roll and wait — never auto-roll a PC.
    - `DM rolls everything openly` → write `roll_mode: auto`. You resolve PC rolls yourself with full math shown.
 
-   Default to `roll_mode: players` if the question is dismissed.
+   **Q3 *"Keep a game log?"*** — a word-for-word record of play that the display writes to `transcripts/session-<N>.md` (see `/dm:dnd game-log`):
+   - `No log` (default) → write nothing; without the flag the log is off.
+   - `Keep a log` → remember it: step 14 writes `game_log: on` once `state.md` exists. It stores what the players type on their phones, word for word.
+
+   Default to `roll_mode: players` and no log if the questions are dismissed.
 2. **Ruleset selection (added 2026-05-08).** Ask: *"D&D 5e ruleset for this campaign? **2014** (SRD 5.1, default — full mechanics, classic Player's Handbook structure) or **2024** (SRD 5.2, weapon mastery + origin feats + background ASIs + revised exhaustion)?"* Default to `2014` if no answer or ambiguous. Write the chosen value to `state.md` header line as `**Ruleset:** 2014` or `**Ruleset:** 2024`.
 
    If 2024 was chosen: verify the dataset exists with `ls ${CLAUDE_SKILL_DIR}/data/dnd5e_srd_2024.json`. If missing, run `python3 ${CLAUDE_SKILL_DIR}/scripts/build_srd.py --ruleset 2024` (one-time, ~3 min). Until the dataset exists, lookup-based features will fall back to 2014.
@@ -60,7 +64,9 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
 
    **If no:** Write `type: sandbox` to `## Campaign Arc`. The story remains open-ended with no arc tracking.
 
-14. Write state.md with session count 0, starting location.
+14. Write state.md with session count 0, `**Last session:**` today's date (`YYYY-MM-DD`, so a reload the same day stays session 0), starting location.
+
+    Then write `game_log: on` into `## Session Flags` of that `state.md` if the table chose *Keep a log* in step 1, and, with the display running, point it at the new campaign: `python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --set-campaign <campaign-name>`. The display's session tail, narrator voice and game log follow the campaign set here; set before `state.md` exists, a half-built folder would be in play.
 15. **Physical dice server check (only if installed).** Skip this step unless the optional dice server is set up: probe with `test -d ~/.dnd-dice || test "$DND_DICE_PHYSICAL" = "1"` and short-circuit out if the test fails. When it passes, run `curl -sf http://localhost:7777/health` (timeout 1s). If it returns OK, fetch the LAN IP with `python3 -c "import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(('8.8.8.8', 80)); print(s.getsockname()[0]); s.close()"` and announce: *"Dice server is up. Once each player has made a character via `/dm:dnd character new`, they should open `http://<ip>:7777/?player=<pc-name>` on their phone (lowercase, hyphens for spaces) and tap **consecrate** before play starts. NPC/DM rolls auto-resolve on the host."* If unreachable, skip silently.
 16. Confirm creation, offer `/dm:dnd character new`.
 
@@ -81,13 +87,13 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
    - `DM rolls everything openly` → write `roll_mode: auto`. Resolve PC rolls yourself with full math shown.
 
    - (Defaults if the player dismisses: no display, no autorun, `roll_mode: players` — or the existing saved value.)
-   - **Session tail replay:** before clearing the display, check if the campaign's `session_tail.json` exists. The campaign-side path is the authoritative one — `"$(python3 "${CLAUDE_SKILL_DIR}/scripts/paths.py" campaign-dir "<name>")/session_tail.json"` (`~/.claude/dnd/campaigns/<name>/` by default; `DND_CAMPAIGN_ROOT` moves it). **Do NOT read** the legacy/fallback at `${CLAUDE_SKILL_DIR}/display/session_tail.json`; that file may exist from older sessions or other campaigns and will mislead the replay. If the campaign-side file does not exist, skip replay (display starts blank). If it does, read it. After `--clear` and full stats push (step 4 below), replay the tail by sending each entry via the appropriate `send.py` flag. Entry type → flag mapping:
-     - `player` key present → `send.py --player <name>` with text via stdin
-     - `npc` key present → `send.py --npc <name>` with text via stdin
-     - `dice` key present → `send.py --dice` with text via stdin
+   - **Session tail replay:** before clearing the display, check if the campaign's `session_tail.json` exists. The campaign-side path is the authoritative one — `"$(python3 "${CLAUDE_SKILL_DIR}/scripts/paths.py" campaign-dir "<name>")/session_tail.json"` (`~/.claude/dnd/campaigns/<name>/` by default; `DND_CAMPAIGN_ROOT` moves it). **Do NOT read** the legacy/fallback at `${CLAUDE_SKILL_DIR}/display/session_tail.json`; that file may exist from older sessions or other campaigns and will mislead the replay. If the campaign-side file does not exist, skip replay (display starts blank). If it does, read it. After `--clear` and full stats push (step 4 below), replay the tail by sending each entry via the appropriate `send.py` flag, with `--replay`: the line shows again, but the game log (`game_log: on`) already has it and doesn't log it twice. Entry type → flag mapping:
+     - `player` key present → `send.py --replay --player <name>` with text via stdin
+     - `npc` key present → `send.py --replay --npc <name>` with text via stdin
+     - `dice` key present → `send.py --replay --dice` with text via stdin
      - `xp_award` key present → `send.py --xp-award '<json of the xp_award sub-dict>'`
      - `inspiration_award` key present → `send.py --inspiration-award '<name>'`
-     - none of the above (plain DM narration) → `send.py` with text via stdin
+     - none of the above (plain DM narration) → `send.py --replay` with text via stdin
      This restores the last scene to the display before the recap. The tail is written continuously by `dnd-display-app.py` — it always contains the last session's final exchanges regardless of how the session ended.
    - Clear previous transcript: `python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --clear`
 
@@ -120,6 +126,7 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
 
 4. Read SKILL-scripts.md (for script syntax this session)
 5. **Mark this campaign active** (for the autosave hook): write `{"name": "<campaign-name>"}` to `$(python3 ${CLAUDE_SKILL_DIR}/scripts/paths.py runtime-dir)/active-campaign.json`. This is what `autosave_checkpoint.py` reads to know which campaign to checkpoint; a stale marker is harmless. Then read state.md, world.md, npcs.md (index only), and all characters/*.md
+   - **Count the session:** in the `state.md` header, raise `**Session count:**` by one and set `**Last session:**` to today's date, unless `**Last session:**` is already today (a reload the same day is the same session). The header holds a date only, so a sitting reloaded after midnight counts as a new session: correct the count by hand if it wasn't. The game log (`transcripts/session-<N>.md`) and the companion logs (`## Session <N>`) number the session by it.
    - **state.md contains `## DM Style Notes`** — read and internalize before narrating anything. These are table-specific calibration patterns that override default DM instincts.
    - **state.md contains `## Glossary`** (tables playing in a language other than English) — use exactly these translations for game terms all session; add a line the first time a new term comes up.
    - **state.md contains `## Pinned Facts`** — read and keep hot for the whole session. These are stable soft facts the table has chosen never to forget (a promise made, a dead relative's name, a house rule, a running joke, a detail the player flagged as mattering). Unlike Live State Flags, they don't change turn-to-turn — they are standing canon. Weave them in when relevant and never contradict one; if a pinned fact is now wrong, correct it via `/dm:dnd pin` rather than silently overriding it. If the section reads *(none pinned yet)*, there's nothing to load.
@@ -978,3 +985,13 @@ Trade some recall for a lighter load. Writes `cold_archive: on|off` to `state.md
 **Off:** run `python3 ${CLAUDE_SKILL_DIR}/scripts/migrate_continuity_archive.py <campaign-name> --off --yes`. The entries go back under `## Continuity Archive`, the `(archive: …)` tags go, and the file is kept as a backup. Confirm: *"Cold archive off — the whole archive loads with state.md again."*
 
 Toggle with this command, not by editing the flag: the script moves the entries. If it fails, tell the DM what it printed: it refuses before writing anything, and backs up before it writes.
+
+---
+
+## `/dm:dnd game-log on` / `/dm:dnd game-log off`
+
+Keep a record of play on disk. Writes `game_log: on|off` to `state.md → ## Session Flags`. **Default is off.** On, the display writes every narration, NPC line and roll, and every move a player sends from a phone, as the display showed them, to `transcripts/session-<N>.md` in the campaign folder, N being the `Session count` in the `state.md` header, so each session gets its own file and there is nothing to rename at the end. Your `send.py --player` / `--action` echo of each move is logged too, labelled `(DM's echo)`: for a move typed at the terminal it is the only record. It holds what the players type on their phones, word for word, which is why it is off until the table turns it on. Only the display writes it: play without the display keeps no log. The display reads the flag at each line, so the change takes effect at once, without a restart. How the DM uses a transcript: SKILL.md → *re-read the source*.
+
+**On:** replace any existing `game_log` line in `## Session Flags` with `game_log: on`, or add it if there is none: the last such line wins. Confirm: *"Game log on — the display now writes the narration, the rolls and your moves, as you send them from your phones, to `transcripts/session-<N>.md`."*
+
+**Off:** replace any existing `game_log` line in `## Session Flags` with `game_log: off`. The transcripts already written stay where they are; delete them only if the table asks. Confirm: *"Game log off — nothing more is written. Earlier sessions are still in `transcripts/`."*

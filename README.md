@@ -33,7 +33,7 @@ It also manages a deep web of campaign data without overloading the LLM — cohe
 - **DM instructions** — split across three files with staggered load timing; core rules always in the system prompt, script syntax and command procedures loaded once at session start
 - **Campaign data** — NPC roster indexed at load, full entries pulled only when a character becomes relevant; quest hooks and worldbuilding text in cold storage until called for
 - **Imported modules** — a published book is kept as a lazily-loaded corpus, not inlined: the act/chapter tree, quest/location bank, and per-chapter source text load on demand, so a long module runs chapter by chapter without sitting whole in context
-- **Session history** — archived as continuity summaries, not raw transcripts; full campaign history available for reference without front-loading token weight
+- **Session history** — archived as continuity summaries; full campaign history available for reference without front-loading token weight. With the opt-in game log, the display also keeps each session's narration, rolls and moves on disk, word for word, searched when the exact words matter and never loaded
 - **Compaction resilience** — a compact Live State Flags block in `state.md` anchors faction stances, player cover, and NPC dispositions; re-read at any claim to keep world continuity grounded in source files rather than Claude's increasingly lossy impression of them
 - **Autosave** — continuity (state flags, relationship graph, session tail, companion logs) is checkpointed behind the scenes at scene boundaries and on a turn cadence, so a context compaction never loses your place; toggle with `/dm:dnd autosave on|off`, with an optional Stop hook for a deterministic per-turn backstop
 
@@ -207,6 +207,8 @@ Once loaded, type naturally — no `/dm:dnd` prefix needed. The DM interprets ev
 | `/dm:dnd tutor off` | Disable tutor / learning mode |
 | `/dm:dnd cold-archive on` | Opt in: move the Continuity Archive out of `state.md` into a file read on demand, keeping one heading per session as an index (backs up `state.md` first) |
 | `/dm:dnd cold-archive off` | Move the archive back into `state.md`, where every load reads it (the default) |
+| `/dm:dnd game-log on` | Opt in: the display writes the narration, rolls and players' moves, word for word, to `transcripts/session-<N>.md` |
+| `/dm:dnd game-log off` | Stop writing the game log (the default); transcripts already written are kept |
 | `/dm:dnd data sync` | Rebuild bundled SRD dataset from upstream sources (only needed for new upstream content) |
 | `/dm:dnd data status` | Show current dataset record counts and upstream SHA |
 | `/dm:dnd update` | Pull latest skill changes from `origin/main` (refuses on dirty tree, fast-forward only) |
@@ -864,6 +866,8 @@ ${CLAUDE_SKILL_DIR}/
 ├── session-log.md            # Session history and recaps (last 2 sessions; older archived)
 ├── session-log-archive.md    # Full session history archive
 ├── continuity-archive.md     # Only with cold_archive: on — archived session summaries, read on demand
+├── transcripts/              # Only with game_log: on — narration, rolls and moves, written by the display
+│   └── session-3.md          # One file per session, named from the Session count; searched, never loaded
 ├── session_tail.json         # Last session's display tail — replayed on load
 ├── journal/                  # Player-visible: shown on the players' phones
 │   └── aldric-notes.md       # Aldric's own notes (Notes tab of Aldric's phone)

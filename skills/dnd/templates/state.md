@@ -159,8 +159,9 @@ revision_log: []
 *(leave empty until the first arc completes)*
 
 ## Session Flags
-*(tutor_mode, autorun, autorun_interval, tts_voice, sfx_languages, autosave — session-scoped flags set via /dnd commands or by the display companion)*
+*(tutor_mode, autorun, autorun_interval, tts_voice, sfx_languages, autosave, game_log — session-scoped flags set via /dnd commands or by the display companion)*
 *(autosave: on|off — default on. Governs the behind-the-scenes continuity checkpoint (Live State Flags + graph + session tail). Toggle with /dm:dnd autosave on|off.)*
+*(game_log: on|off — default off. On, the display writes the narration, rolls and players' moves, word for word, to transcripts/session-<N>.md. Toggle with /dm:dnd game-log on|off.)*
 *(secrets: off — the player declined the knowledge registry; persists across sessions, so it is never offered again. Absent = not asked yet. /dm:dnd secret init removes it.)*
 
 ## DM Notes (hidden from players)
