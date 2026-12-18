@@ -26,6 +26,13 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   written, and writes the table's log choice there, so its first session isn't logged into the one loaded before.
   See `display/README.md` → *Game log*.
 
+### Changed
+- **Each session gets its own number.** Nothing said when the `Session count` in the `state.md` header rises, so it
+  stayed at the 0 `/dm:dnd new` writes, and every game log and companion-log heading was session 0. `/dm:dnd load`
+  now raises it by one and sets `Last session` to today, unless `Last session` is already today: a reload the same
+  day is the same session. `/dm:dnd new` sets `Last session` to today, so a campaign started and reloaded the same
+  day stays session 0.
+
 ### Fixed
 - **A new campaign's session tail starts empty.** Switching the display to a campaign that had no tail yet kept the
   previous campaign's last lines in its buffer, and they were saved as the new campaign's tail, so the next `/dm:dnd

@@ -1033,6 +1033,17 @@ class DocsTests(unittest.TestCase):
         self.assertIn("then the text as the display showed it", readme)
         self.assertNotIn("the text as it was sent", readme)
 
+    def test_load_counts_the_session_once_a_day(self):
+        # Without it the Session count stays at the 0 that /dm:dnd new
+        # writes, and every transcript is session-0.md.
+        load = _section(_read(SKILL / "SKILL-commands.md"), "## `/dm:dnd load")
+        self.assertIn("raise `**Session count:**` by one and set `**Last session:**` to today", load)
+        self.assertIn("unless `**Last session:**` is already today", load)
+        self.assertIn("a sitting reloaded after midnight counts as a new session", load)
+        # A campaign started today and reloaded today is still its first session.
+        new = _section(_read(SKILL / "SKILL-commands.md"), "## `/dm:dnd new")
+        self.assertIn("`**Last session:**` today's date", new)
+
     def test_the_readme_lists_the_command_and_the_folder(self):
         readme = _read(ROOT / "README.md")
         self.assertIn("| `/dm:dnd game-log on` |", readme)
