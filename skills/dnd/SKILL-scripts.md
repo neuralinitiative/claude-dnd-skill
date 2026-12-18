@@ -168,6 +168,8 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --replace-players --json '{
     "ac": 16, "initiative": "+0", "speed": 30,
     "hit_dice": {"remaining": 1, "max": 1, "die": "d10"},
     "second_wind": true,
+    "coin": "15 gp",
+    "resources": [{"name": "Action Surge", "used": 0, "max": 1}],
     "ability_scores": {
       "str": {"score": 15, "mod": "+2"}, "dex": {"score": 10, "mod": "+0"},
       "con": {"score": 15, "mod": "+2"}, "int": {"score": 9, "mod": "-1"},
@@ -183,7 +185,7 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --replace-players --json '{
         {"name": "Second Wind",  "text": "Bonus action: regain 1d10+level HP. Recharges on short/long rest."},
         {"name": "Action Surge", "text": "Once per rest: take an additional action on your turn."}
       ],
-      "inventory": ["Longsword", "Handaxe ×2", "Chain Mail", "Shield", "Explorer'\''s Pack", "15 gp"]
+      "inventory": ["Longsword", "Handaxe ×2", "Chain Mail", "Shield", "Explorer'\''s Pack"]
     }
   }]
 }'
@@ -194,6 +196,8 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --replace-players --json '{
 # the level; clicking a spell with a desc shows that text instead of the SRD entry (homebrew, non-SRD spells)
 # sheet is optional — omit if you only need the stats sidebar without the full sheet modal
 # speed: a number means feet (30 → "30 ft"); a string with its own unit is shown as written ("9 m", "30 ft, fly 60 ft")
+# coin: the sheet's **Coin:** line as written; resources: its ## Resources table ([{name, used, max}]),
+# shown on the card as uses left of the maximum
 
 # Partial updates (use whenever values change mid-session):
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --player Flerb --hp 7 12
@@ -307,12 +311,26 @@ If `check_input.py` returns output, prepend it to the player's terminal input wh
 - Timed effect starts → `--effect-start "NAME:SPELL:DURATION[:conc]"` bundled with narration send
 - Timed effect ends → `--effect-end "NAME:SPELL"` bundled with narration send
 - Faction standing changes → `--factions '[...]'` (full replace)
+- Quest opens, changes or closes → update `## Active Quests`, then `--quests '[...]'` (full replace), the same turn
 - Combat start → `--turn-order`; each turn → `--turn-current`; end → `--turn-clear`
-- Level up → push updated full stats
-- Long rest → restore HP, hit dice, spell slots, second wind; push `--world-time` with updated time
-- Any rest or time advance → push `--world-time`
+- Level up → push the full stats as at load (`--json`: ability scores, AC, `sheet` features and spells), then sync as below
+- Every continuity micro-save, rest and level-up, and after a context compaction → `sync_display.py --campaign <name> --from-sheet` (every card whole from its sheet; see below)
+- Time passes in the fiction (a talk, a search, a ride, a rest) → `calendar.py advance` or `rest`, then `--world-time`, the same turn
+- A card that should go (a companion who left, a card under a wrong name) → `--remove-player "Name"`
 
 **Keep the clock honest.** The world clock is continuity, not decoration. Narrate consistently with the time you last pushed, and advance it *deliberately* when an action costs time — a brief exchange is a few minutes, a search or a shopping trip is longer, a rest or a journey longer still. Never let the time of day drift on its own or silently reset between scenes. If the clock and the fiction ever disagree, reconcile it to the truth with a fresh `--world-time` push rather than compounding the error; setting it *backward* to the correct time is fine and undoes nothing. Timed effects in `tracker.py` run on in-game time, never the wall clock: they move when a turn ticks, when `tracker.py effect advance <time>` runs, and when `calendar.py advance` or `rest` moves the date — so advance the calendar for a journey or a rest and the effects follow.
+
+---
+
+## Display Sync Script — `scripts/sync_display.py`
+Rebuilds every card on the display from `characters/*.md` (read by `session_recap.py`'s sheet parser) and pushes absolute values: level, HP and temp HP, XP, hit dice, spell slots, coin (`**Coin:**`), class-feature uses (`## Resources`), and Inspiration when the sheet has an `**Inspiration:**` line. A value the sheet doesn't record (no Temp HP line, no `## Resources` table with Used or Left and Max columns) is left as the display has it, and a spell-slot level the sheet has no slots for leaves the card; conditions, concentration and timed effects stay with `tracker.py` and the `--stat-*` flags. Only cards already on the display are pushed, since cards merge by exact name and a push under another name would add a card; a sheet with no card is named instead.
+
+```bash
+python3 ${CLAUDE_SKILL_DIR}/scripts/sync_display.py --campaign <name> --from-sheet             # push; print what was out of step
+python3 ${CLAUDE_SKILL_DIR}/scripts/sync_display.py --campaign <name> --from-sheet --dry-run   # print only
+```
+
+It prints one line per value the display had wrong (`Mira: HP 12/27 → 18/27`), or `Mira: matches the sheet`, and exits 1, dry run included, when the display can't be reached or the campaign has no sheets. It finds the display the way `push_stats.py` does (`DND_DISPLAY_PORT`, the LAN token) and reads the cards from the `stats.json` the display keeps in its runtime directory, so a second display needs its own `DND_RUNTIME_DIR` here too (`display/README.md` → *Port*). When to run it: *Display sync* in SKILL.md.
 
 ---
 

@@ -110,6 +110,7 @@ to the sidebar on load.
 | `autorun_wait.py` | Blocking wait for autorun mode — pure-python (TCC-safe), drives the turn loop between responses. One wait per display: a newer wait replaces the older one, which prints `[autorun] superseded by another DM loop` to stderr and exits 3 (for scripts; the DM's loop in SKILL.md goes by the line) |
 | `send.py` | Single pipeline for all display updates — narration, dice, NPC dialogue, stat changes, timed effects |
 | `push_stats.py` | Bulk stat pushes (party load, turn order, world time, factions); `--remove-player NAME` drops one card and leaves the others |
+| `../scripts/sync_display.py` | `--from-sheet`: pushes every card already shown whole from its character sheet (HP, XP, hit dice, slots, `coin`, `resources`) and prints what was out of step; `--dry-run` only prints |
 | `check_input.py` | Drains the player input queue (autorun mode) — called at turn start |
 | `narration_loop.py` | Finds 7-word phrases repeated in two of the DM's last three replies (from `text_log.json`); `check_input.py` and `autorun_wait.py` quote them to the DM as a `[[...]]` directive |
 | `dm_help.py` | One-shot hint fired by the ◈ DM Help button on the display |

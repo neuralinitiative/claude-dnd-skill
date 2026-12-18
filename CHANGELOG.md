@@ -8,6 +8,22 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ---
 
+## [Unreleased]
+
+### Added
+- **The display stays in step with the character sheets.** The cards drifted at every point of play: the clock,
+  coin, HP, XP, spell slots, quests, companion cards. Fight turns pushed most changes and ordinary beats almost
+  none, because each number had two copies, the sheet and the display, written by separate delta calls that
+  nothing reconciled. `SKILL.md` *Display sync* now makes the sheet the record and the display a view of it,
+  written in that order in the same turn. The clock, quests and companion cards are pushed the turn they change,
+  and every card is pushed whole from its sheet at each micro-save, rest and level-up and after a compaction, never
+  by deltas alone, with the new `scripts/sync_display.py --campaign <name> --from-sheet [--dry-run]`. It reads
+  `characters/*.md` with `session_recap.py`'s sheet parser, pushes absolute values to the cards already on the
+  display and prints each value the display had wrong. `/dm:dnd end` checks each card against its sheet. The sheet
+  template gains a `**Coin:**` line (an older sheet's `**Currency:**` line still reads) and a `## Resources` table
+  (Name | Used | Max) for Wild Shape, Ki, superiority dice and the like, and the card shows the matching `coin`
+  and `resources` fields.
+
 ## [2.10.0] — 2026-12-18 — Reactions before the hit, the story on the phone, and NPCs who only know what they have learned
 
 Sixteen changes, twelve of them from [@quave](https://github.com/quave) (Vlad Raevsky) and the knowledge registry

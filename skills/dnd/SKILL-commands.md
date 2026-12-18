@@ -150,6 +150,8 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
          "concentration": null,
          "inspiration": 0,
          "spell_slots": {},
+         "coin": "15 gp 4 sp",
+         "resources": [{"name": "Wild Shape", "used": 0, "max": 2}],
          "sheet": {
            "attacks": [{"name":"...","bonus":"+N","damage":"...","type":"...","notes":"..."}],
            "features": [{"name":"Feature 1","text":"Description of what it does."},{"name":"Feature 2","text":"Description."}],
@@ -163,6 +165,8 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
    For casters, add `"spells": {"cantrips":["..."],"prepared":["..."]}` inside `sheet`. Omit for non-casters. A spell the SRD lacks (homebrew) goes in as an object instead of a name, `{"name":"...","level":2,"desc":"..."}`: the sheet shows its level, and clicking it shows `desc` instead of an SRD lookup.
 
    `speed`: a number means feet (30 → "30 ft"); a string with its own unit is shown as written ("9 m", "30 ft, fly 60 ft").
+
+   `coin` is the sheet's `**Coin:**` line as written; `resources` is its `## Resources` table (class-feature uses and other counters), shown on the card as uses left of the maximum. Omit either if the sheet has none.
 
    **Inspiration:** read from `state.md → ## Current Situation → Party status`. Set `"inspiration": 1` (or `true`) if the character has it, `0` if not. Inspiration is NOT reset by a long rest — it persists until spent. Must be explicitly tracked in the party status line at `/dm:dnd save` (e.g., `Mara: Inspiration ✓`) and loaded at `/dm:dnd load`. Use `push_stats.py --player <name> --inspiration true/false` for mid-session updates.
 
@@ -456,6 +460,7 @@ If `graph.json` doesn't exist yet for this campaign, skip the sweep entirely (no
       iv. Update `steering_notes` for the next outstanding beat with the *consequence shape* expected, not the specific event.
    e2. **Companions** (only if a companion subagent was spawned this session): run the *At end* step of `SKILL-companions.md`.
    e3. **Knowledge registry** (if `secrets.md` exists, or this session created a secret worth registering): run the *At end of session* step of `SKILL-secrets.md`.
+   e4. **Display check** (if the display is running): check each card against its sheet with `python3 ${CLAUDE_SKILL_DIR}/scripts/sync_display.py --campaign <name> --from-sheet`. It pushes every card whole from its sheet and prints each value the display had wrong. A sheet it names as having no card means a card under another name: remove that one with `push_stats.py --remove-player "<Name>"` and push the card under the sheet's name. Then check the clock against `calendar.py`, the quest panel against `## Active Quests` and each companion's card against its sheet, and push whatever differs.
    f. **Tail verification (added 2026-05-01):** before killing the display, verify the campaign-side `session_tail.json` is healthy:
       ```bash
       bash ${CLAUDE_SKILL_DIR}/display/verify_tail.sh <campaign-name>
@@ -623,7 +628,7 @@ Read `characters/<name>.md`, display cleanly. If name omitted and one character 
    |    |         | 20 | 355,000 |
 
    Insufficient XP → report deficit and stop. Only continue on explicit DM override.
-2. Read sheet. Run `character.py levelup --class <c> --from <n> --con-mod <m> [--con-mod-before <old>] [--subclass <s>] --hp <current> --max-hp <max> -c <campaign>`. It lists the **choices the new level owes** — an Ability Score Improvement, the subclass, Eldritch Invocations (by the SRD table), a Pact Boon, a Fighting Style — and the retroactive HP when the CON modifier rose; resolve every one with the player before writing the sheet. Apply class features. Ask for HP roll or average. **Current HP rises by the HP gained, not to the new maximum, and a character at 0 HP stays at 0** — levelling up heals nothing, and an unconscious or stable character is still down until something restores HP. Update sheet + global roster. Narrate the growth.
+2. Read sheet. Run `character.py levelup --class <c> --from <n> --con-mod <m> [--con-mod-before <old>] [--subclass <s>] --hp <current> --max-hp <max> -c <campaign>`. It lists the **choices the new level owes** — an Ability Score Improvement, the subclass, Eldritch Invocations (by the SRD table), a Pact Boon, a Fighting Style — and the retroactive HP when the CON modifier rose; resolve every one with the player before writing the sheet. Apply class features. Ask for HP roll or average. **Current HP rises by the HP gained, not to the new maximum, and a character at 0 HP stays at 0** — levelling up heals nothing, and an unconscious or stable character is still down until something restores HP. Update sheet + global roster. Narrate the growth, then update the display: push the character's full stats as at load (step 6's `push_stats.py --json`, without `--replace-players`), so the card and its sheet tabs carry the new ability scores, AC, features and spells, then push the numbers from the sheet: `python3 ${CLAUDE_SKILL_DIR}/scripts/sync_display.py --campaign <name> --from-sheet`.
 
    **Ruleset-aware subclass timing (added 2026-05-08):** read campaign ruleset via `paths.campaign_ruleset(<campaign>)`.
    - **2014:** Subclass selection happens at the class's specified level (Cleric/Sorcerer/Warlock at 1; Druid/Wizard at 2; most others at 3).
@@ -736,14 +741,15 @@ DNDEND
 Rests run on in-game time. `calendar.py rest` advances the clock **and** the tracker's timed effects by the same hour or eight hours, so an 8-hour Mage Armor survives a short rest and is spent by a long one. Without a calendar, use `tracker.py -c <campaign> rest short|long` instead. Neither wipes effects — **do not run `tracker.py clear` for a rest**; it is for the end of an encounter.
 
 **Short (1 hour):**
-1. Ask how many Hit Dice the player spends. Resolve them with `character.py hitdie --die d<N> --con-mod <M> --hp <cur> --max-hp <max> --remaining <R> --count <K> -c <campaign>` — each die heals its roll + CON mod (never below 0 in 2014, 1 in 2024), HP stops at max, and it refuses a character at 0 HP or with no dice left. Update HP, push `push_stats.py --player NAME --hp`, and `--hit-dice-use` once per die.
-2. Note class features that recharge (e.g. Second Wind → `push_stats.py --player NAME --second-wind true`).
-3. Advance time: `calendar.py -c <campaign> rest short`
+1. Ask how many Hit Dice the player spends. Resolve them with `character.py hitdie --die d<N> --con-mod <M> --hp <cur> --max-hp <max> --remaining <R> --count <K> -c <campaign>` — each die heals its roll + CON mod (never below 0 in 2014, 1 in 2024), HP stops at max, and it refuses a character at 0 HP or with no dice left. Write the new HP and the dice left to the sheet.
+2. Note class features that recharge: reset their `Used` in the sheet's `## Resources` (Second Wind → `push_stats.py --player NAME --second-wind true`).
+3. Push every card whole from its sheet: `python3 ${CLAUDE_SKILL_DIR}/scripts/sync_display.py --campaign <name> --from-sheet`.
+4. Advance time: `calendar.py -c <campaign> rest short`
 
 **Long (8 hours):**
 1. **Life-state gate first.** A character at 0 HP — dying, stable or dead — gains **nothing** from a long rest; RAW it needs at least 1 HP. Do not restore their HP or dice; resolve how they regain consciousness first (a stable creature regains 1 HP after 1d4 hours).
 2. For everyone else: `character.py rest long --level <L> --hd-remaining <R> --hp <cur> --max-hp <max> [--exhaustion <E>] -c <campaign>` gives the numbers — full HP; Hit Dice regained equal to **half the character's total, rounded down, minimum 1** (2014) or **all spent dice** (2024); exhaustion **one level lower** (2014 also requires food and drink). Restore all spell slots and long-rest features. Update the sheet.
-3. Push: `push_stats.py --player NAME --hp <max> <max>`, `--hit-dice-restore <n>`, and `--second-wind true`.
+3. Push every card whole from its sheet: `python3 ${CLAUDE_SKILL_DIR}/scripts/sync_display.py --campaign <name> --from-sheet` (HP, hit dice, slots, feature uses), and `push_stats.py --player NAME --second-wind true`.
 4. Advance time: `calendar.py -c <campaign> rest long` — this also ends every concentration (sleep is unconsciousness), lowers tracked exhaustion by one for anyone above 0 HP, and runs effects down by eight hours. It does **not** clear death saves or lasting conditions; reset a character's death saves with `tracker.py saves <name> reset` only once they have regained HP.
 5. Update `state.md` in-world date to match calendar output.
 

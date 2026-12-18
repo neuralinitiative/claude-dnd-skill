@@ -76,6 +76,11 @@ def parse_character_sheet(text: str) -> dict:
       {name, level, current_hp, max_hp, temp_hp, hit_dice_remaining,
        death_saves: {successes, failures}, exhaustion, inspiration,
        concentration, conditions: [], spell_slots_expended: {level: n}}
+    plus what `sync_display.py` builds a display card from:
+      {xp: {current, next}, hit_dice_max: {die: n},
+       spell_slots: {level: {used, max}}, coin, resources: [{name, used, max}]}
+    `xp`, `coin` and `resources`, and `inspiration`, are None when the sheet
+    doesn't record them, so a card push leaves those values alone.
     """
     snap: dict = {
         "name": "",
@@ -83,13 +88,18 @@ def parse_character_sheet(text: str) -> dict:
         "current_hp": None,
         "max_hp": None,
         "temp_hp": 0,
+        "xp": None,
         "hit_dice_remaining": {},
+        "hit_dice_max": {},
         "death_saves": {"successes": 0, "failures": 0},
         "exhaustion": 0,
-        "inspiration": False,
+        "inspiration": None,   # None: the sheet has no Inspiration line
         "concentration": None,
         "conditions": [],
         "spell_slots_expended": {},
+        "spell_slots": {},
+        "coin": None,
+        "resources": None,
     }
 
     # Name: first H1.
@@ -113,12 +123,19 @@ def parse_character_sheet(text: str) -> dict:
     if m:
         snap["temp_hp"] = int(m.group(1))
 
+    # XP: "**XP:** 220 / 300" — current / next level. A fresh sheet's
+    # "**XP:** / 300" has no current value, so it stays None.
+    m = _first(r"\*\*XP:\*\*\s*([0-9]+)\s*/\s*([0-9]+)", text)
+    if m:
+        snap["xp"] = {"current": int(m.group(1)), "next": int(m.group(2))}
+
     # Hit Dice: "**Hit Dice:** 3d8 (remaining: 2)"
     m = _first(r"\*\*Hit Dice:\*\*\s*([0-9]+)d([0-9]+)\s*\(remaining:\s*([0-9]+)\)",
                text)
     if m:
         die = f"d{m.group(2)}"
         snap["hit_dice_remaining"][die] = int(m.group(3))
+        snap["hit_dice_max"][die] = int(m.group(1))
 
     # Death Saves: "**Death Saves:** Successes: 1 | Failures: 2"
     m = _first(r"Successes:\s*([0-9]+)\s*\|\s*Failures:\s*([0-9]+)", text)
@@ -150,8 +167,17 @@ def parse_character_sheet(text: str) -> dict:
         if val and val.lower() not in {"none", "—", "-", "n/a"}:
             snap["concentration"] = val
 
+    # Coin: "**Coin:** 14 gp 5 sp", kept as written. Sheets made before the
+    # template named it Coin call it "**Currency:**".
+    m = _first(r"\*\*(?:Coin|Currency):\*\*[ \t]*(.*?)[ \t]*$", text,
+               re.IGNORECASE | re.MULTILINE)
+    if m and m.group(1) not in {"", "—", "-"}:
+        snap["coin"] = m.group(1)
+
     # Spell slots: the "## Spell Slots" table — Level | Total | Used rows.
     snap["spell_slots_expended"].update(_parse_spell_slots(text))
+    snap["spell_slots"] = _parse_spell_slot_totals(text)
+    snap["resources"] = _parse_resources(text)
 
     return snap
 
@@ -162,30 +188,115 @@ _LEVEL_TOKENS = {
 }
 
 
-def _parse_spell_slots(text: str) -> dict:
-    """Parse the Spell Slots table into {slot_level_str: used_count}.
-
-    Only records levels with a non-zero, numeric Used cell.
-    """
-    out: dict = {}
+def _spell_slot_rows(text: str):
+    """Yield (slot_level_str, total_cell, used_cell) for each row of the
+    Spell Slots table — Level | Total | Used."""
     section = _first(r"##\s*Spell Slots.*?(?=\n##\s|\Z)", text,
                      re.IGNORECASE | re.DOTALL)
     if not section:
-        return out
+        return
     body = section.group(0)
     for row in re.finditer(r"^\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|",
                            body, re.MULTILINE):
         lvl_raw = row.group(1).strip().lower()
         if lvl_raw in {"level", "---", ""} or set(lvl_raw) <= {"-", " "}:
             continue
-        used_raw = row.group(3).strip()
         lvl = _LEVEL_TOKENS.get(lvl_raw, lvl_raw.rstrip("stndrh"))
+        yield lvl, row.group(2).strip(), row.group(3).strip()
+
+
+def _parse_spell_slots(text: str) -> dict:
+    """Parse the Spell Slots table into {slot_level_str: used_count}.
+
+    Only records levels with a non-zero, numeric Used cell.
+    """
+    out: dict = {}
+    for lvl, _total, used_raw in _spell_slot_rows(text):
         try:
             used = int(used_raw)
         except ValueError:
             continue
         if used:
             out[lvl] = used
+    return out
+
+
+def _parse_spell_slot_totals(text: str) -> dict:
+    """Parse the Spell Slots table into {slot_level_str: {"used", "max"}},
+    the shape the display's card takes.
+
+    Records every level with a numeric, non-zero Total; a blank Used is 0.
+    """
+    out: dict = {}
+    for lvl, total_raw, used_raw in _spell_slot_rows(text):
+        try:
+            total = int(total_raw)
+        except ValueError:
+            continue
+        if not total:
+            continue
+        try:
+            used = int(used_raw)
+        except ValueError:
+            used = 0
+        out[lvl] = {"used": used, "max": total}
+    return out
+
+
+_RESOURCE_COLUMNS = {
+    "name": {"name", "resource", "feature"},
+    "used": {"used", "spent", "expended"},
+    "left": {"left", "remaining", "current", "uses left"},
+    "max": {"max", "maximum", "total"},
+}
+
+
+def _parse_resources(text: str):
+    """Parse the "## Resources" table into [{"name", "used", "max"}], for
+    class-feature uses and other counters.
+
+    Columns are found by their header (the template's Name | Used | Max; a
+    Left or Remaining column counts uses left instead). Rows without a name or
+    a numeric Max are skipped; a blank count is 0. None when the sheet has no
+    Resources section or its table has no such columns.
+    """
+    section = _first(r"^##[ \t]*Resources[ \t]*(?:\([^)\n]*\))?[ \t]*$.*?(?=\n##\s|\Z)",
+                     text, re.IGNORECASE | re.DOTALL | re.MULTILINE)
+    if not section:
+        return None
+    rows = [[c.strip() for c in line.strip().strip("|").split("|")]
+            for line in section.group(0).splitlines() if line.strip().startswith("|")]
+    if not rows:
+        return None
+    col = {}
+    for i, head in enumerate(h.lower() for h in rows[0]):
+        for key, names in _RESOURCE_COLUMNS.items():
+            if head in names:
+                col.setdefault(key, i)
+    if "name" not in col or "max" not in col or not ({"used", "left"} & col.keys()):
+        return None
+
+    def cell(row, key):
+        return row[col[key]] if col.get(key, len(row)) < len(row) else ""
+
+    out = []
+    for row in rows[1:]:
+        name = cell(row, "name")
+        try:
+            total = int(cell(row, "max"))
+        except ValueError:
+            continue                       # the rule, an empty row
+        if "used" in col:
+            raw, spent = cell(row, "used"), True
+        else:
+            raw, spent = cell(row, "left"), False
+        try:
+            count = int(raw)
+        except ValueError:
+            count = 0 if spent else total
+        used = count if spent else total - count
+        if name:
+            out.append({"name": name, "used": min(max(used, 0), total), "max": total})
     return out
 
 

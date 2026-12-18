@@ -68,6 +68,12 @@
 |-------|-------|------|
 | 1st | | |
 
+## Resources
+*Uses of class features and other counters the display's card shows: Wild Shape, Ki, superiority dice, Channel Divinity, Lay on Hands. Used counts up as uses are spent; a rest sets it back.*
+| Name | Used | Max |
+|------|------|-----|
+| | | |
+
 ## Known Spells / Cantrips
 
 ## Features & Traits
@@ -91,6 +97,6 @@
 **Adventuring Gear:**
 -
 
-**Currency:** 0gp 0sp 0cp
+**Coin:** 0gp 0sp 0cp
 
 ## Backstory & Notes

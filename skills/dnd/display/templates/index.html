@@ -5997,6 +5997,11 @@ function _buildPlayerCard(p, solo) {
     const hd = p.hit_dice;
     quickLines.push(`HD <span class="val">${hd.remaining ?? '?'}/${hd.max ?? '?'} ${hd.die || ''}</span>`);
   }
+  // Coin as the sheet writes it ("14 gp 5 sp"), so it never hides in the
+  // inventory list.
+  if (p.coin != null && String(p.coin).trim()) {
+    quickLines.push(`Coin <span class="val">${_escHtml(String(p.coin).trim())}</span>`);
+  }
   if (quickLines.length) {
     const qs = document.createElement('div');
     qs.className = 'sb-quick-stats';
@@ -6111,19 +6116,29 @@ function _buildPlayerCard(p, solo) {
     if (slotsEl.children.length) card.appendChild(slotsEl);
   }
 
-  // Features (Second Wind etc)
+  // Features (Second Wind etc), then each class-feature resource (Wild Shape,
+  // Ki, superiority dice) as uses left of the maximum; spent ones are dimmed.
   const feats = [];
   if (p.second_wind != null) {
-    feats.push(p.second_wind ? '2nd Wind ✓' : '2nd Wind ✗');
+    feats.push({text: p.second_wind ? '2nd Wind ✓' : '2nd Wind ✗', spent: !p.second_wind});
   }
+  (Array.isArray(p.resources) ? p.resources : []).forEach(r => {
+    if (!r || !r.name) return;
+    const max = Number(r.max) || 0;
+    const left = Math.max(0, max - (Number(r.used) || 0));
+    feats.push({text: `${r.name} ${left}/${max}`, spent: left === 0});
+  });
   if (feats.length) {
     const featEl = document.createElement('div');
     featEl.className = 'sb-features';
     featEl.dataset.role = 'features';
-    featEl.innerHTML = feats.map(f => {
-      const dim = f.endsWith('✗');
-      return `<span style="color:${dim ? 'rgba(200,185,150,0.25)' : 'rgba(140,190,140,0.6)'}">${f}</span>`;
-    }).join('<br>');
+    feats.forEach((f, i) => {
+      if (i) featEl.appendChild(document.createElement('br'));
+      const line = document.createElement('span');
+      line.style.color = f.spent ? 'rgba(200,185,150,0.25)' : 'rgba(140,190,140,0.6)';
+      line.textContent = f.text;
+      featEl.appendChild(line);
+    });
     card.appendChild(featEl);
   }
 
