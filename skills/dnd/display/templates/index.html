@@ -7916,18 +7916,22 @@ function _handleStagedInputs(data) {
 // request, so the DM reads the roll with the action it was for rather than a
 // turn about the roll alone. Unticked, a roll goes to the DM at once; a roll
 // the DM asked for (a dice request) always does, since the DM is waiting.
-// The box is remembered per browser in localStorage["dnd-roll-hold"]; the held
-// rolls per tab in sessionStorage["dnd-held-rolls"], so a phone that reloads
-// after sleeping keeps them and no other tab sends them too. Storage can throw
-// (blocked site data), which only loses the memory. The newest five are kept,
-// as the display takes no more with one move.
+// A held roll goes as its log id, the `id` in the display's answer, and the
+// display writes the DM's line from its own log: the phone never sends a
+// roll's text. The box is remembered per browser in
+// localStorage["dnd-roll-hold"]; the held rolls per tab in
+// sessionStorage["dnd-held-rolls"], so a phone that reloads after sleeping
+// keeps them and no other tab sends them too. Storage can throw (blocked site
+// data), which only loses the memory. The newest five are kept, as the
+// display takes no more with one move.
 const _HELD_ROLLS_MAX = 5;
-let _heldRolls = [];   // {text, shown}, oldest first
+let _heldRolls = [];   // {id, text, shown}, oldest first
 try {
   const saved = JSON.parse(sessionStorage.getItem('dnd-held-rolls') || '[]');
   if (Array.isArray(saved)) {
-    _heldRolls = saved.filter(r => r && typeof r.text === 'string')
-      .map(r => ({ text: r.text, shown: String(r.shown || r.text) })).slice(-_HELD_ROLLS_MAX);
+    // A roll goes by its id: one held as text by an older page can't be sent.
+    _heldRolls = saved.filter(r => r && Number.isInteger(r.id) && typeof r.text === 'string')
+      .map(r => ({ id: r.id, text: r.text, shown: String(r.shown || r.text) })).slice(-_HELD_ROLLS_MAX);
   }
 } catch (_) {}
 const _holdBox = document.getElementById('dp-hold');
@@ -7948,13 +7952,14 @@ function _rollShown(text) {
   return m ? `${m[1].replace(/^1d/, 'd')}${m[2] || ''} = ${m[3]}${m[4] ? ' ' + m[4] : ''}` : text;
 }
 function _holdRoll(result) {
-  _heldRolls = _heldRolls.concat([{ text: result.text, shown: _rollShown(result.text) }]).slice(-_HELD_ROLLS_MAX);
+  _heldRolls = _heldRolls.concat([{ id: result.id, text: result.text, shown: _rollShown(result.text) }])
+    .slice(-_HELD_ROLLS_MAX);
   _renderHeldRolls();
 }
-// A withdrawn move's rolls, as the display hands them back: chips again.
-function _restoreHeldRolls(texts) {
-  const back = (Array.isArray(texts) ? texts : []).map(t => String(t))
-    .map(text => ({ text, shown: _rollShown(text) }));
+// A withdrawn move's rolls, as the display hands them back ({id, text}): chips again.
+function _restoreHeldRolls(rolls) {
+  const back = (Array.isArray(rolls) ? rolls : [])
+    .map(r => ({ id: r.id, text: String(r.text), shown: _rollShown(String(r.text)) }));
   _heldRolls = back.concat(_heldRolls).slice(-_HELD_ROLLS_MAX);
   _renderHeldRolls();
 }
@@ -8004,7 +8009,7 @@ async function _stageAction() {
       const res = await fetch('/player-input/stage', {
         method: 'POST',
         headers: _authHeaders(),
-        body: JSON.stringify({ character: _selectedChar, text, rolls: rolls.map(r => r.text) }),
+        body: JSON.stringify({ character: _selectedChar, text, rolls: rolls.map(r => r.id) }),
       });
       _lastStatus = res.status;
       if (res.status === 202) {
@@ -8018,6 +8023,8 @@ async function _stageAction() {
         localStorage.removeItem('dnd_staged_input');
         localStorage.removeItem('dnd_awaiting_approval');
         _dropHeldRolls(rolls);
+        // Rolls held under another name come back for that name's move.
+        if (res.status === 200) _restoreHeldRolls((await res.json().catch(() => ({}))).rolls);
         _inputText.value = '';
         _toggleReady(_selectedChar);   // one-tap: staging immediately sends to the DM
         _setPhoneStatus('sent');

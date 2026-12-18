@@ -98,6 +98,15 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   had reserved a screen's height under it. The phone view is unchanged.
 
 ### Fixed
+- **A held roll can't be made up on the phone.** A roll held with **Send with my next message** came back from the
+  phone as text, and the display queued whatever text it got as `[<Char>] (roll): …`, so a typed number reached the
+  DM looking like a real roll. The phone now sends the roll's log id (`/player-input/dice` answers with it), and the
+  display writes the line from its own log. It takes only a roll it made with `hold` under the move's character (in
+  any case; any party member's for **Everybody**) that the DM hasn't had yet. A roll held under another name goes
+  back to the phone, which keeps its chip; any other id is dropped: a line of narration, a roll already queued or
+  answering a `--dice-request`, or one already sent with a move, so a move the phone sends again doesn't repeat its
+  rolls, also after a display restart. A withdrawn move's rolls come back as `{"id", "text"}`. Chips a tab held as
+  text before this change are let go.
 - **A combatant who starts a fight hurt keeps its maximum HP.** `combat.py init` set every combatant's `max_hp`
   to its current `hp`, so anyone who entered a fight wounded (a character, or a creature hit before initiative
   was rolled) showed on the tracker as full: 5/5 instead of 5/12. A `max_hp` given in the JSON is now kept, and
