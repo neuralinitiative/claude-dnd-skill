@@ -33,6 +33,14 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   The detail is in `display/README.md` and the templates. `/dm:dnd new` creates `maps/` and starts both files from
   the new `templates/journal/`.
 
+### Changed
+- **A rename reaches every journal file.** `npc_rename.py` renamed inside the players' notes
+  (`journal/*-notes.md`) only, so after a rename `journal/events.md` and `journal/prices.md` kept the old name on
+  every screen, and a name found only there was "not found". It now renames in every `journal/*.md` (in any case,
+  following no link). Every journal file is player-visible, so the plan and the prompt list those files apart,
+  with a warning that the players will see the change; SKILL-commands.md says a reveal (a new name the party
+  learns) is a new event, not a rename.
+
 ## [2.10.0] — 2026-12-18 — Reactions before the hit, the story on the phone, and NPCs who only know what they have learned
 
 Sixteen changes, twelve of them from [@quave](https://github.com/quave) (Vlad Raevsky) and the knowledge registry
