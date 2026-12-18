@@ -202,7 +202,8 @@ def main() -> None:
                         help="Set min players needed to auto-fire (0 or omit to reset to player count)")
     parser.add_argument("--set-campaign", metavar="NAME",
                         help="Set the active campaign name (written to .campaign for dm_help.py). "
-                             "Server auto-resolves ruleset from the campaign's state.md.")
+                             "Server auto-resolves ruleset from the campaign's state.md. "
+                             "An empty NAME (--set-campaign \"\") clears it.")
     parser.add_argument("--ruleset", metavar="2014|2024",
                         help="Override the ruleset badge displayed in the sidebar. "
                              "Normally the server resolves this from the campaign on --set-campaign.")
@@ -368,7 +369,7 @@ def main() -> None:
         # 0 = reset to auto (use player count); positive int = explicit minimum
         payload["autorun_threshold"] = args.autorun_threshold if args.autorun_threshold > 0 else None
 
-    if args.set_campaign:
+    if args.set_campaign is not None:
         payload["campaign"] = args.set_campaign
 
     if args.ruleset:

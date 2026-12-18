@@ -427,6 +427,11 @@ def main() -> None:
         "--action", metavar="NAME",
         help="Send as a player action intent — subdued label echoing what the player declared",
     )
+    parser.add_argument(
+        "--replay", action="store_true",
+        help="Replay a line said earlier (the session tail at /dnd load): it shows "
+             "again, but the game log, which has it already, doesn't log it twice",
+    )
 
     # ── Inspiration / XP award flags ─────────────────────────────────────────
     parser.add_argument("--inspiration-award", metavar="NAME",
@@ -721,6 +726,8 @@ def main() -> None:
                 payload["dice"] = True
             elif args.tutor:
                 payload["tutor"] = True
+            if args.replay:
+                payload["replay"] = True
 
             issues = _validate_payload(payload, "chunk")
             if issues:
