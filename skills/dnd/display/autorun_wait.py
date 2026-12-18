@@ -123,4 +123,15 @@ if content:
     except Exception:
         pass
 
+if content:
+    # Phrases the DM's last replies repeated, quoted back before the move that
+    # starts the next turn (display/narration_loop.py).
+    try:
+        from narration_loop import directive as _loop_directive
+        _loop = _loop_directive()
+        if _loop:
+            content = _loop + "\n" + content
+    except Exception:
+        pass   # never let the check cost the turn its input
+
 sys.stdout.write(content)

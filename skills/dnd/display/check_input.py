@@ -62,6 +62,22 @@ def _roll_directives():
     return ""
 
 
+
+def _loop_directive():
+    """A [[...]] directive quoting phrases the DM's last replies repeated, or ''.
+    Printed every turn, with or without queued moves: most turns are typed in
+    the terminal, not queued."""
+    try:
+        from narration_loop import directive
+        return directive()
+    except Exception:
+        return ""   # never let the check cost the turn its input
+
+
+_loop = _loop_directive()
+if _loop:
+    print(_loop)
+
 try:
     if os.path.exists(QUEUE_FILE):
         with open(QUEUE_FILE, encoding="utf-8") as f:

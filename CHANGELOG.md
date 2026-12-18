@@ -11,6 +11,11 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 ## [Unreleased]
 
 ### Added
+- **The DM is told which lines it keeps repeating.** A model shown its own recent replies re-describes the same
+  scene: the same gesture, the same smell, the same NPC line, reply after reply. `display/narration_loop.py` reads
+  the display's log, finds 7-word phrases that appear in two of the DM's last three replies, and `check_input.py`
+  and `autorun_wait.py` quote them at the start of the next turn as a `[[Your last replies repeated these lines…]]`
+  directive, which `SKILL.md` tells the DM to honor. It works in any language and needs no model.
 - **Knowledge registry: NPCs only know what they have actually learned.** A new per-campaign `secrets.md`
   (from `templates/secrets.md`) records who in the fiction knows each sensitive fact (and how and when they
   learned it), who only suspects it, who must not learn it, and the **cover** everyone else perceives
