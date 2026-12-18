@@ -152,13 +152,15 @@ class SheetLookupTests(unittest.TestCase):
         self.assertIn("Ranger 3", r.get_data(as_text=True))
 
 
-#: openSheet() renders the sheet modal; it is run as written, on a DOM shim
-#: that only records what the function builds.
-_OPEN_SHEET = re.compile(r"(function openSheet\(name\) \{.*?\n\})\n", re.S)
+#: _fillSheet() builds the structured sheet for the sheet modal and the
+#: phone's Sheet tab; it is run as written, with the page's own _escHtml(),
+#: on a DOM shim that only records what the function builds.
+_FILL_SHEET = re.compile(r"(function _fillSheet\(p, content[^)]*\) \{.*?\n\})\n", re.S)
+_ESC_HTML = re.compile(r"(function _escHtml\(s\) \{.*?\n\})\n", re.S)
 _DOM_SHIM = """
 function _el(tag) {
   return { tag, className: '', textContent: '', innerHTML: '', id: '', src: '',
-           alt: '', style: {}, children: [], scrollTop: 0,
+           alt: '', style: {}, dataset: {}, children: [], scrollTop: 0,
            classList: { add() {}, remove() {} },
            appendChild(c) { this.children.push(c); return c; }, remove() {} };
 }
@@ -175,12 +177,13 @@ let _openSheetName = null;
 
 def _shown_speed(speed) -> str:
     """The Speed cell of the sheet modal for a player pushed with `speed`."""
-    m = _OPEN_SHEET.search(HTML.read_text(encoding="utf-8"))
-    if not m:
-        raise AssertionError("openSheet() not found in the template")
+    page = HTML.read_text(encoding="utf-8")
+    m, esc = _FILL_SHEET.search(page), _ESC_HTML.search(page)
+    if not (m and esc):
+        raise AssertionError("_fillSheet() or _escHtml() not found in the template")
     script = _DOM_SHIM + "const _playerData = " + json.dumps(
-        {"Ann": {"name": "Ann", "speed": speed}}) + ";\n" + m.group(1) + """
-openSheet('Ann');
+        {"Ann": {"name": "Ann", "speed": speed}}) + ";\n" + esc.group(1) + "\n" + m.group(1) + """
+_fillSheet(_playerData.Ann, document.getElementById('sheet-content'));
 const strip = _byId['sheet-content'].children.find(c => c.className === 'sm-combat-strip');
 const cell = strip.children.find(c => c.innerHTML.includes('>Speed<'));
 console.log(JSON.stringify(cell.innerHTML.match(/sm-stat-val">([^<]*)</)[1]));
