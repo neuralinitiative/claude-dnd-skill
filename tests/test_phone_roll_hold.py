@@ -7,8 +7,9 @@ wakes the DM. A player who rolls first and then types what the roll was for
 got a DM turn in between asking about the roll; some players also roll just to
 see. With "Send with my next message" ticked (the default), the phone keeps
 the roll, shows it as a chip by the Move box, and sends it with that player's
-next move, in the move's own request; unticked, the roll goes at once. A roll
-the DM asked for (a dice request) always goes at once: the DM is waiting.
+next move, in the move's own request, as the roll's log id (the display
+writes the DM's line from its own log); unticked, the roll goes at once. A
+roll the DM asked for (a dice request) always goes at once: the DM is waiting.
 
 Driven through node: the dice pad and the Move box's send code of the
 template run against a stand-in for the browser surfaces they touch (the
@@ -50,6 +51,7 @@ const localStorage = {
   removeItem(k) { delete store[k]; },
 };
 const tabStores = {};
+const displayLog = {};   // the display's log: roll id → {text, character}
 function sessionStorageOf(tab) {
   const s = tabStores[tab] || (tabStores[tab] = {});
   return {
@@ -95,7 +97,7 @@ function load(markup = {}) {
     querySelectorAll: () => [],
   };
   const posts = [];
-  const staged = {};   // the display's staged moves: the rolls sent with each
+  const staged = {};   // the display's staged moves: the roll ids sent with each
   let face = 0;
   const fetch = async (url, opts) => {
     const body = JSON.parse(opts.body);
@@ -103,15 +105,22 @@ function load(markup = {}) {
     if (url === '/player-input/dice') {
       face += 1;
       const label = body.label ? ` — ${body.label}` : '';
+      const text = `${body.character} rolls ${body.spec}: [${face}] = ${face}${label}`;
+      displayLog[100 + face] = { text, character: body.character };
       return { ok: true, status: 200, json: async () => ({
         character: body.character, spec: body.spec, modifier: body.modifier, advantage: body.advantage,
-        rolls: [face], kept: [face], both: null, subtotal: face, total: face,
-        text: `${body.character} rolls ${body.spec}: [${face}] = ${face}${label}`,
-        request_id: body.request_id || null }) };
+        rolls: [face], kept: [face], both: null, subtotal: face, total: face, text,
+        request_id: body.request_id || null, id: 100 + face }) };
     }
-    if (url === '/player-input/stage') staged[body.character] = body.rolls || [];
+    if (url === '/player-input/stage') {
+      // A roll held under another name isn't taken: it goes back to the phone.
+      const other = id => body.character !== 'Everybody' && displayLog[id].character !== body.character;
+      staged[body.character] = (body.rolls || []).filter(id => !other(id));
+      const rolls = (body.rolls || []).filter(other).map(id => ({ id, text: displayLog[id].text }));
+      if (rolls.length) return { ok: true, status: 200, json: async () => ({ rolls }) };
+    }
     if (url === '/player-input/unstage') {
-      const rolls = staged[body.character] || [];
+      const rolls = (staged[body.character] || []).map(id => ({ id, text: displayLog[id].text }));
       delete staged[body.character];
       return { ok: true, status: 200, json: async () => ({ rolls }) };
     }
@@ -129,7 +138,7 @@ function load(markup = {}) {
     HOLD_AND_STAGE + '\n' + DICE_PAD + '\n_initDicePad();\nreturn { stage: _stageAction, unstage: _unstageAction };');
   const page = run(document, localStorage, sessionStorage, fetch, { search: '?char=Aldric' }, {}, performance,
     setTimeout, window, () => ({}), () => {}, inputText, new El('button'), () => {}, async () => {},
-    'Aldric', 'phone-1');
+    markup.char || 'Aldric', 'phone-1');
   const chips = () => byId('held-rolls').children;
   return {
     posts: () => posts.map(p => ({ url: p.url, body: p.body })),
@@ -186,7 +195,7 @@ class PhoneRollHoldTests(unittest.TestCase):
         self.assertEqual(rolled["chips"], ["d20 = 1 Stealth"])
         moves = [p["body"] for p in r["posts"] if p["url"] == "/player-input/stage"]
         self.assertEqual(moves, [{"character": "Aldric", "text": "I sneak past the guard.",
-                                  "rolls": ["Aldric rolls 1d20: [1] = 1 — Stealth"]}])
+                                  "rolls": [101]}], "the roll's log id, not its text")
         self.assertEqual(r["chips"], [], "the roll went with the move")
 
 
@@ -253,7 +262,7 @@ class PhoneRollHoldTests(unittest.TestCase):
         """)
         self.assertEqual(r["left"], ["d20 = 2 Athletics"])
         moves = [p["body"] for p in r["posts"] if p["url"] == "/player-input/stage"]
-        self.assertEqual(moves[0]["rolls"], ["Aldric rolls 1d20: [2] = 2 — Athletics"])
+        self.assertEqual(moves[0]["rolls"], [102])
 
     def test_only_the_newest_five_are_kept(self):
         # A sixth roll drops the oldest, so the latest always goes with the move.
@@ -266,8 +275,7 @@ class PhoneRollHoldTests(unittest.TestCase):
         """)
         self.assertEqual(r["chips"], [f"d20 = {n} Stealth" for n in range(2, 7)])
         moves = [p["body"] for p in r["posts"] if p["url"] == "/player-input/stage"]
-        self.assertEqual(moves[0]["rolls"],
-                         [f"Aldric rolls 1d20: [{n}] = {n} — Stealth" for n in range(2, 7)])
+        self.assertEqual(moves[0]["rolls"], [100 + n for n in range(2, 7)])
 
     def test_a_withdrawn_move_gives_its_rolls_back(self):
         # With other players still to send, the player taps their staged
@@ -285,7 +293,7 @@ class PhoneRollHoldTests(unittest.TestCase):
         self.assertEqual(r["sent"], [])
         self.assertEqual(r["back"], ["d20 = 1 Stealth"], "the same chip as before")
         moves = [p["body"] for p in r["posts"] if p["url"] == "/player-input/stage"]
-        self.assertEqual(moves[1]["rolls"], ["Aldric rolls 1d20: [1] = 1 — Stealth"])
+        self.assertEqual(moves[1]["rolls"], [101])
 
     def test_held_rolls_survive_a_reload_of_their_tab(self):
         # A phone that sleeps can come back reloaded: the chips are still
@@ -301,8 +309,38 @@ class PhoneRollHoldTests(unittest.TestCase):
         self.assertEqual(r["elsewhere"], [])
         self.assertEqual(r["chips"], ["d20 = 1 Stealth"])
         moves = [p["body"] for p in r["posts"] if p["url"] == "/player-input/stage"]
-        self.assertEqual(moves[0]["rolls"], ["Aldric rolls 1d20: [1] = 1 — Stealth"])
+        self.assertEqual(moves[0]["rolls"], [101])
         self.assertEqual(r["afterSending"], [])
+
+    def test_a_roll_the_display_hands_back_stays_a_chip(self):
+        # Sent with a move under another character's tab, the roll doesn't
+        # go with it: the display hands it back, and its chip stays.
+        r = _phone("""
+        const page = load({ char: 'Mira' });
+        await page.roll('Stealth');
+        await page.move('I keep watch.');
+        out({ chips: page.chips(), posts: page.posts() });
+        """)
+        moves = [p["body"] for p in r["posts"] if p["url"] == "/player-input/stage"]
+        self.assertEqual(moves[0]["rolls"], [101])
+        self.assertEqual(r["chips"], ["d20 = 1 Stealth"])
+
+    def test_rolls_a_tab_held_as_text_are_let_go(self):
+        # A tab that held rolls before they went as log ids reloads into
+        # this page: the display takes no roll's text, so those chips would
+        # go with nothing.
+        r = _phone("""
+        tabStores.a = { 'dnd-held-rolls': JSON.stringify(
+          [{ text: 'Aldric rolls 1d20: [9] = 9 — Stealth', shown: 'd20 = 9 Stealth' }]) };
+        const page = load();
+        const chips = page.chips();
+        await page.move('I sneak.');
+        out({ chips, posts: page.posts() });
+        """)
+        self.assertEqual(r["chips"], [])
+        moves = [p["body"] for p in r["posts"] if p["url"] == "/player-input/stage"]
+        self.assertEqual(moves[0]["rolls"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

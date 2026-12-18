@@ -2271,7 +2271,7 @@ def player_dice():
     Body: {"character": "Piper", "spec": "1d20", "modifier": 5,
            "advantage": "normal" | "advantage" | "disadvantage",
            "label": "Stealth check"  (optional),
-           "hold": true  (optional: the phone sends it with the next move)}
+           "hold": true  (optional: the phone sends its "id" with the next move)}
 
     Rolls server-side (secrets.randbelow → uniform, non-spoofable), broadcasts
     a dice-typed entry on the feed, and returns the result so the phone can
@@ -2348,7 +2348,11 @@ def player_dice():
     }
 
     payload   = {"text": text, "dice": True}
-    log_entry = {"text": text, "dice": True}
+    # Who rolled it: a phone's roll, unlike a DM's dice line. A held roll
+    # waits in the log for the move the phone sends its id with.
+    log_entry = {"text": text, "dice": True, "character": character}
+    if hold:
+        log_entry["held"] = True
     try:
         _camp_stamp = open(CAMP_FILE, encoding="utf-8").read().strip()
         if _camp_stamp:
@@ -2401,7 +2405,9 @@ def player_dice():
         except OSError as e:
             print(f"[dice] could not queue the roll for the DM: {e}", file=sys.stderr)
 
-    return jsonify(dict(result, request_id=req_id or None)), 200
+    # The roll's log id: the phone sends it back to have a held roll go with
+    # the player's next move.
+    return jsonify(dict(result, request_id=req_id or None, id=log_entry["id"])), 200
 
 
 @app.route("/dice-request", methods=["POST"])
@@ -2825,20 +2831,46 @@ def device_deny():
 
 
 _MOVE_ROLLS_MAX = 5     # the phone keeps its newest five
-# A roll's text as the display makes it is at most about 245 characters; a
-# held one is cut there, so its queue line stays within the wrapper's cap.
-_ROLL_TEXT_MAX = 250
 
 
-def _roll_lines(character: str, texts: list) -> list:
-    """Queue lines for the rolls a phone held and sent with a move.
+def _held_rolls(character: str, ids: list, deliver: bool = False) -> list:
+    """The rolls among `ids` (log ids) that the display made for `character`
+    (in any case; for "Everybody", any party member's) on a phone that holds
+    them, and the DM hasn't had yet, as {"id", "text"} in the order given.
+    `deliver` marks them delivered: a resent id finds nothing.
 
-    A held roll is the phone's text, like the move itself: cleaned the same
-    way and not checked against the rolls the display made. It goes under
-    the move's character, never a name taken from the text.
+    The text is the display's own, from its log, never the phone's, so a
+    number a phone makes up can't reach the DM labelled as a roll.
     """
-    cleaned = (_sanitize_input(t) for t in texts)
-    return [f"[{character}] (roll): {t}" for t in cleaned if t]
+    # The dice pad rolls under the player's name, matched to the party's
+    # spelling once the party is known; the Move box starts on "Everybody".
+    if character == "Everybody":
+        with _stats_lock:
+            names = {str(p.get("name", "")).lower() for p in _current_stats.get("players", [])}
+    else:
+        names = {character.lower()}
+
+    found = []
+    with _text_log_lock:
+        held = {e["id"]: e for e in _text_log if isinstance(e, dict) and e.get("held")
+                and str(e.get("character", "")).lower() in names}
+        for i in ids:
+            entry = held.pop(i, None)
+            if entry is not None:
+                if deliver:
+                    # Set, not deleted: a replay or a log write may be
+                    # serialising this dict outside the lock, and a dict
+                    # that changes size under json.dumps raises.
+                    entry["held"] = False
+                found.append({"id": entry["id"], "text": entry["text"]})
+    if deliver and found:
+        _persist_log()   # so a restarted display still knows
+    return found
+
+
+def _roll_lines(character: str, ids: list) -> list:
+    """Queue lines for the rolls a phone held and sent with a move."""
+    return [f"[{character}] (roll): {r['text']}" for r in _held_rolls(character, ids, deliver=True)]
 
 
 @app.route("/player-input/stage", methods=["POST"])
@@ -2846,9 +2878,12 @@ def stage_input():
     """Stage a player action for review. Broadcasts staged_inputs to all displays.
 
     Body: {"character": "Mira", "text": "draws her rapier",
-           "rolls": ["Mira rolls 1d20+5: [12] +5 = 17 — Stealth"]  (optional)}
-    "rolls" are the texts of rolls the phone held for this move ("Send with my
-    next message"); they reach the queue with it, just before the action.
+           "rolls": [1765400000123]  (optional)}
+    "rolls" are the log ids of rolls the phone held for this move ("Send with
+    my next message"); they reach the queue with it, just before the action,
+    as lines the display writes from its log.
+    Returns 204, or 200 with {"rolls": [{"id", "text"}, ...]}: rolls held
+    under another name, which the phone holds again.
     """
     if not _token_ok():
         return "Forbidden", 403
@@ -2877,9 +2912,12 @@ def stage_input():
     # In solo mode (1 expected player), skip the manual Ready step and auto-trigger.
     solo = (_expected_count == 1)
 
-    rolls = data.get("rolls") if isinstance(data.get("rolls"), list) else []
-    rolls = [t[:_ROLL_TEXT_MAX] for t in rolls[-_MOVE_ROLLS_MAX:]
-             if isinstance(t, str) and _sanitize_input(t)]
+    sent  = data.get("rolls") if isinstance(data.get("rolls"), list) else []
+    sent  = [i for i in sent if type(i) is int]
+    rolls = [r["id"] for r in _held_rolls(character, sent)]
+    # A roll held under another name goes back to the phone, for that name's
+    # move; one that can't go any more (delivered, gone from the log) doesn't.
+    back  = _held_rolls("Everybody", [i for i in sent if i not in rolls])
 
     with _staged_lock:
         # The phone let go of the rolls it sent with a move this one replaces:
@@ -2900,6 +2938,8 @@ def stage_input():
     if solo:
         _check_auto_trigger()
 
+    if back:
+        return jsonify({"rolls": back}), 200
     return "", 204
 
 
@@ -2945,8 +2985,8 @@ def unstage_input():
     """Remove a character's staged action (e.g. player wants to edit it).
 
     Body: {"character": "Mira"}
-    Returns {"rolls": [...]}: the texts of the rolls the phone sent with the
-    move, which the phone holds again for the next one.
+    Returns {"rolls": [{"id", "text"}, ...]}: the rolls the phone sent with
+    the move, which the phone holds again for the next one.
     """
     if not _token_ok():
         return "Forbidden", 403
@@ -2966,7 +3006,7 @@ def unstage_input():
     # Its rolls go back to the phone that sent them, held again for its next
     # move; withdrawn from another display, they'd go with someone else's.
     back = removed.get("rolls", []) if removed.get("device") == device_id else []
-    return jsonify({"rolls": back}), 200
+    return jsonify({"rolls": _held_rolls(character, back)}), 200
 
 
 @app.route("/player-input/skip", methods=["POST"])
