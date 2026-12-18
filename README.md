@@ -463,6 +463,8 @@ The **Move** tab also shows the story itself above the action box, so a player c
 
 The panel shows a **"Next Turn"** countdown pie clock that loops at the configured autorun interval.
 
+Above the tabs, a phone bound to a character keeps that character's state in view: HP, spell slots left, Inspiration, concentration and conditions, and the world clock. It keeps to two lines where it can; nothing is hidden to do so, and conditions that don't fit count as *+N*. The **Sheet** tab opens on the world clock, that character's conditions and the party's quests and factions, above the character file. Both follow every stats push, so a player sees a spent slot or a new condition without looking up at the shared screen.
+
 **Device approval defaults to trusting any device on your LAN** — convenient for a casual home network. Set `DND_REQUIRE_APPROVAL=1` to restore the per-device approve/deny gate for public or untrusted networks.
 
 ### Player Settings (phone)

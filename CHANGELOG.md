@@ -8,6 +8,18 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ---
 
+## [Unreleased]
+
+### Added
+- **The phone shows its character's state.** A phone (`?char=<Name>`) had the story, the dice and the character
+  file, but none of what the DM pushes, so a player looked up at the shared screen to check their HP, a spent slot
+  or the time of day. A strip above the phone's tabs now shows the bound character's HP, spell slots left,
+  Inspiration, concentration and conditions, and the world clock, in two lines where it can: when room runs out the
+  clock leaves first and the slots shorten, and only then do conditions fold into "+N". Nothing is hidden to keep to
+  two lines: a state that needs a third line even then takes it. The Sheet tab opens on the clock, that character's
+  conditions and the party's quests and factions, as the sidebar's cards, above the character file. Both follow
+  every stats push; the shared screen is unchanged.
+
 ## [2.10.0] — 2026-12-18 — Reactions before the hit, the story on the phone, and NPCs who only know what they have learned
 
 Sixteen changes, twelve of them from [@quave](https://github.com/quave) (Vlad Raevsky) and the knowledge registry
