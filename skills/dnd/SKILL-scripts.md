@@ -101,6 +101,7 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/xp.py award \
 # Roll initiative and print tracker
 python3 ${CLAUDE_SKILL_DIR}/scripts/combat.py init '<JSON>'
 # JSON: [{"name":"Flerb","dex_mod":0,"hp":12,"ac":16,"type":"pc"}, ...]
+# Anyone already hurt: give current "hp" and "max_hp" (e.g. "hp":5,"max_hp":12), or the tracker shows 5/5
 
 # Reprint tracker from saved state
 python3 ${CLAUDE_SKILL_DIR}/scripts/combat.py tracker '<JSON>' <round_num>
