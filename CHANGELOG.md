@@ -76,8 +76,6 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   `note` (a quest's next step), shown under the name; a standing such as `"Suspicious (since the dock fire)"`
   or a status such as `"Resolved: bell returned"` keeps its colour and shows the rest as that note. The `/stats`
   format is unchanged; the `push_stats.py --help` text and `SKILL-scripts.md` show the note.
-
-### Changed
 - **The desktop (TV) display reads in a column.** The narration ran about 95 characters a line
   between the party sidebar and the settings, set off-centre; the editorial skin ran wider still.
   It is now a 27em column (about 60–65 characters) centred between the sidebar and the corner
@@ -89,6 +87,10 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   had reserved a screen's height under it. The phone view is unchanged.
 
 ### Fixed
+- **A combatant who starts a fight hurt keeps its maximum HP.** `combat.py init` set every combatant's `max_hp`
+  to its current `hp`, so anyone who entered a fight wounded (a character, or a creature hit before initiative
+  was rolled) showed on the tracker as full: 5/5 instead of 5/12. A `max_hp` given in the JSON is now kept, and
+  `hp` is the maximum only when there is none. `/dm:dnd combat start` and `SKILL-scripts.md` say to pass it.
 - **Narration audio could lock a player out of sending a move.** `/tts` counted against the same 20-requests-per-minute
   bucket as a device's own writes (`/player-input/stage`, `/player-input/ready`, the preference routes), so a phone
   that played twenty narration clips in a minute, or caught up on a scene with Auto Narrate, had its next move

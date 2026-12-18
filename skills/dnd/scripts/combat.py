@@ -6,7 +6,9 @@ combat.py — D&D 5e combat tracker
 Usage:
     python3 combat.py init <combatants_json>
         Rolls initiative for all combatants and prints turn order.
-        combatants_json: JSON array of {"name": str, "dex_mod": int, "hp": int, "ac": int, "type": "pc"|"npc"}
+        combatants_json: JSON array of {"name": str, "dex_mod": int, "hp": int, "ac": int, "type": "pc"|"npc"},
+        plus "max_hp" for anyone who starts the fight below full HP (without it,
+        max_hp is taken to be hp)
 
     python3 combat.py tracker <state_json>
         Prints the current combat tracker table from a JSON state blob.
@@ -350,9 +352,10 @@ if __name__ == "__main__":
 
     if cmd == "init":
         combatants = json.loads(sys.argv[2])
-        # Store max_hp
+        # A combatant who enters the fight hurt keeps its maximum: `hp` is
+        # where it stands now, `max_hp` (when given) is what it heals to.
         for c in combatants:
-            c["max_hp"] = c["hp"]
+            c.setdefault("max_hp", c["hp"])
         ordered = initiative_order(combatants)
         print_tracker(ordered)
         print("Initiative rolls:")
