@@ -76,11 +76,17 @@ def parse_character_sheet(text: str) -> dict:
       {name, level, current_hp, max_hp, temp_hp, hit_dice_remaining,
        death_saves: {successes, failures}, exhaustion, inspiration,
        concentration, conditions: [], spell_slots_expended: {level: n}}
-    plus what `sync_display.py` builds a display card from:
+    plus what `sync_display.py` checks a display card against:
       {xp: {current, next}, hit_dice_max: {die: n},
-       spell_slots: {level: {used, max}}, coin, resources: [{name, used, max}]}
+       spell_slots: {level: {used, max}}, spell_slot_labels_unread: [label],
+       coin, resources: [{name, used, max}]}
     `xp`, `coin` and `resources`, and `inspiration`, are None when the sheet
-    doesn't record them, so a card push leaves those values alone.
+    doesn't record them, so the sync leaves those values alone. A slot level
+    or counter whose cell can't be read carries {"unreadable": {column, text}}
+    instead of its counts. Slot levels are "1" to "9", and "pact" for a
+    warlock's Pact Magic row ({used, max, label}, and level when the row
+    names one); a row whose label names no level is skipped and listed in
+    spell_slot_labels_unread.
     """
     snap: dict = {
         "name": "",
@@ -98,6 +104,7 @@ def parse_character_sheet(text: str) -> dict:
         "conditions": [],
         "spell_slots_expended": {},
         "spell_slots": {},
+        "spell_slot_labels_unread": [],
         "coin": None,
         "resources": None,
     }
@@ -177,20 +184,38 @@ def parse_character_sheet(text: str) -> dict:
     # Spell slots: the "## Spell Slots" table — Level | Total | Used rows.
     snap["spell_slots_expended"].update(_parse_spell_slots(text))
     snap["spell_slots"] = _parse_spell_slot_totals(text)
+    snap["spell_slot_labels_unread"] = [label for lvl, _, total, _, label in _spell_slot_rows(text)
+                                        if lvl is None and total]
     snap["resources"] = _parse_resources(text)
 
     return snap
 
 
-_LEVEL_TOKENS = {
-    "1st": "1", "2nd": "2", "3rd": "3", "4th": "4", "5th": "5",
-    "6th": "6", "7th": "7", "8th": "8", "9th": "9",
-}
+_ORDINAL_WORDS = {"first": "1", "second": "2", "third": "3", "fourth": "4", "fifth": "5",
+                  "sixth": "6", "seventh": "7", "eighth": "8", "ninth": "9"}
+_ONE_LEVEL = r"([1-9])(?:st|nd|rd|th)?|(" + "|".join(_ORDINAL_WORDS) + r")"
+
+
+def _slot_level(label: str):
+    """("3", None) for a row labelled "3rd", "3rd level", "Level 3" or "3";
+    ("pact", "3" or None) for a warlock's Pact Magic row ("Pact", "Pact
+    (3rd)", "Warlock 3rd"); None for a label that names no level."""
+    words = " ".join(re.sub(r"[-,()]", " ", label.lower()).split())
+    pact = re.fullmatch(r"(?:pact(?: magic)?|warlock)(?: slots?)?(.*)", words)
+    if pact:
+        m = re.search(rf"\b(?:{_ONE_LEVEL})\b", pact.group(1))
+        return "pact", (m.group(1) or _ORDINAL_WORDS[m.group(2)]) if m else None
+    m = re.fullmatch(rf"(?:level|lvl\.?) ([1-9])|(?:{_ONE_LEVEL})(?: level| lvl\.?)?", words)
+    if not m:
+        return None
+    return m.group(1) or m.group(2) or _ORDINAL_WORDS[m.group(3)], None
 
 
 def _spell_slot_rows(text: str):
-    """Yield (slot_level_str, total_cell, used_cell) for each row of the
-    Spell Slots table — Level | Total | Used."""
+    """Yield (level, pact_level, total_cell, used_cell, label) for each row
+    of the Spell Slots table — Level | Total | Used. level is "1" to "9",
+    "pact" (pact_level is the level a Pact row names, if any), or None for a
+    label that names no level."""
     section = _first(r"##\s*Spell Slots.*?(?=\n##\s|\Z)", text,
                      re.IGNORECASE | re.DOTALL)
     if not section:
@@ -198,11 +223,13 @@ def _spell_slot_rows(text: str):
     body = section.group(0)
     for row in re.finditer(r"^\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|",
                            body, re.MULTILINE):
-        lvl_raw = row.group(1).strip().lower()
-        if lvl_raw in {"level", "---", ""} or set(lvl_raw) <= {"-", " "}:
-            continue
-        lvl = _LEVEL_TOKENS.get(lvl_raw, lvl_raw.rstrip("stndrh"))
-        yield lvl, row.group(2).strip(), row.group(3).strip()
+        label = row.group(1).strip()
+        total, used = row.group(2).strip(), row.group(3).strip()
+        if (set(label) <= {"-", ":", " "} or total.lower() in {"total", "max", "slots"}
+                or label.lower() in {"level", "slot level", "spell level", "lvl"}):
+            continue                       # the header and the rule under it
+        lvl, pact_level = _slot_level(label) or (None, None)
+        yield lvl, pact_level, total, used, label
 
 
 def _parse_spell_slots(text: str) -> dict:
@@ -211,7 +238,9 @@ def _parse_spell_slots(text: str) -> dict:
     Only records levels with a non-zero, numeric Used cell.
     """
     out: dict = {}
-    for lvl, _total, used_raw in _spell_slot_rows(text):
+    for lvl, _pact, _total, used_raw, _label in _spell_slot_rows(text):
+        if lvl is None:
+            continue
         try:
             used = int(used_raw)
         except ValueError:
@@ -225,22 +254,35 @@ def _parse_spell_slot_totals(text: str) -> dict:
     """Parse the Spell Slots table into {slot_level_str: {"used", "max"}},
     the shape the display's card takes.
 
-    Records every level with a numeric, non-zero Total; a blank Used is 0.
+    Records every level with a non-zero Total; a blank Used is 0, and a blank
+    Total means no slots. A level with a cell that isn't a number is
+    {"unreadable": {"column", "text"}}: its slots are unknown, not none.
+    Pact slots go under "pact", with the row's label and the level it names,
+    if any; a row whose label names no level is left out.
     """
     out: dict = {}
-    for lvl, total_raw, used_raw in _spell_slot_rows(text):
-        try:
-            total = int(total_raw)
-        except ValueError:
+    for lvl, pact_level, total_raw, used_raw, label in _spell_slot_rows(text):
+        if not total_raw or lvl is None:
             continue
-        if not total:
+        if not _is_count(total_raw):
+            out[lvl] = {"unreadable": {"column": "Total", "text": total_raw}}
+        elif used_raw and not _is_count(used_raw):
+            out[lvl] = {"unreadable": {"column": "Used", "text": used_raw}}
+        elif int(total_raw):
+            out[lvl] = {"used": int(used_raw or 0), "max": int(total_raw)}
+        else:
             continue
-        try:
-            used = int(used_raw)
-        except ValueError:
-            used = 0
-        out[lvl] = {"used": used, "max": total}
+        if lvl == "pact":
+            out[lvl]["label"] = label
+        if pact_level:
+            out[lvl]["level"] = pact_level
     return out
+
+
+def _is_count(raw: str) -> bool:
+    """A cell holding a plain count: ASCII digits only ("²" passes isdigit()
+    but not int())."""
+    return raw.isascii() and raw.isdigit()
 
 
 _RESOURCE_COLUMNS = {
@@ -256,9 +298,12 @@ def _parse_resources(text: str):
     class-feature uses and other counters.
 
     Columns are found by their header (the template's Name | Used | Max; a
-    Left or Remaining column counts uses left instead). Rows without a name or
-    a numeric Max are skipped; a blank count is 0. None when the sheet has no
-    Resources section or its table has no such columns.
+    Left or Remaining column counts uses left instead). A count may carry its
+    maximum, "2/3" (two of three), in place of a Max column. A blank Used is
+    none spent; a blank Left, or a count that isn't a number, is unknown:
+    {"name", "max", "unreadable": {"column", "text"}}. Rows without a name or
+    a maximum are skipped. None when the sheet has no Resources section or
+    its table has no such columns.
     """
     section = _first(r"^##[ \t]*Resources[ \t]*(?:\([^)\n]*\))?[ \t]*$.*?(?=\n##\s|\Z)",
                      text, re.IGNORECASE | re.DOTALL | re.MULTILINE)
@@ -273,8 +318,9 @@ def _parse_resources(text: str):
         for key, names in _RESOURCE_COLUMNS.items():
             if head in names:
                 col.setdefault(key, i)
-    if "name" not in col or "max" not in col or not ({"used", "left"} & col.keys()):
+    if "name" not in col or not ({"used", "left"} & col.keys()):
         return None
+    counted = "used" if "used" in col else "left"
 
     def cell(row, key):
         return row[col[key]] if col.get(key, len(row)) < len(row) else ""
@@ -282,21 +328,26 @@ def _parse_resources(text: str):
     out = []
     for row in rows[1:]:
         name = cell(row, "name")
-        try:
+        if not name or set(name) <= set("-: "):
+            continue                       # the rule under the header, an empty row
+        raw = cell(row, counted)
+        m = re.fullmatch(r"([0-9]+)\s*(?:/\s*([0-9]+))?", raw)
+        if _is_count(cell(row, "max")):
             total = int(cell(row, "max"))
-        except ValueError:
-            continue                       # the rule, an empty row
-        if "used" in col:
-            raw, spent = cell(row, "used"), True
+        elif m and m.group(2):
+            total = int(m.group(2))
         else:
-            raw, spent = cell(row, "left"), False
-        try:
-            count = int(raw)
-        except ValueError:
-            count = 0 if spent else total
-        used = count if spent else total - count
-        if name:
-            out.append({"name": name, "used": min(max(used, 0), total), "max": total})
+            continue                       # no maximum: not a counter
+        if m:
+            count = int(m.group(1))
+        elif counted == "used" and not raw:
+            count = 0                      # nothing spent yet
+        else:
+            out.append({"name": name, "max": total,
+                        "unreadable": {"column": rows[0][col[counted]], "text": raw}})
+            continue
+        used = count if counted == "used" else total - count
+        out.append({"name": name, "used": min(max(used, 0), total), "max": total})
     return out
 
 

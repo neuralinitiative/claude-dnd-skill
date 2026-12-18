@@ -1585,6 +1585,18 @@ def chunk():
     return "", 204
 
 
+@app.route("/stats", methods=["GET"])
+def stats_now():
+    """The stats as the display holds them now, what /stream sends a page
+    when it connects. sync_display.py reads the cards here, from the display
+    it pushes to."""
+    if not _token_ok():
+        return "Forbidden", 403
+    with _stats_lock:
+        body = json.dumps(_current_stats)
+    return Response(body, mimetype="application/json")
+
+
 @app.route("/stats", methods=["POST"])
 def stats():
     """Receive character/combat stat updates. Merges players by name, replaces turn_order.

@@ -11,18 +11,22 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 ## [Unreleased]
 
 ### Added
-- **The display stays in step with the character sheets.** The cards drifted at every point of play: the clock,
-  coin, HP, XP, spell slots, quests, companion cards. Fight turns pushed most changes and ordinary beats almost
-  none, because each number had two copies, the sheet and the display, written by separate delta calls that
-  nothing reconciled. `SKILL.md` *Display sync* now makes the sheet the record and the display a view of it,
-  written in that order in the same turn. The clock, quests and companion cards are pushed the turn they change,
-  and every card is pushed whole from its sheet at each micro-save, rest and level-up and after a compaction, never
-  by deltas alone, with the new `scripts/sync_display.py --campaign <name> --from-sheet [--dry-run]`. It reads
-  `characters/*.md` with `session_recap.py`'s sheet parser, pushes absolute values to the cards already on the
-  display and prints each value the display had wrong. `/dm:dnd end` checks each card against its sheet. The sheet
-  template gains a `**Coin:**` line (an older sheet's `**Currency:**` line still reads) and a `## Resources` table
-  (Name | Used | Max) for Wild Shape, Ki, superiority dice and the like, and the card shows the matching `coin`
-  and `resources` fields.
+- **The display stays in step with the character sheets.** The cards drifted at every point of play: coin, HP, XP,
+  spell slots, class-feature uses. Each number had two copies, the sheet and the display, written by separate delta
+  calls that nothing reconciled. `SKILL.md` *Display sync* now makes the sheet the record and the display a view of
+  it, written in that order in the same turn, and has the DM check the cards at each micro-save, rest and level-up
+  and after a compaction with the new `scripts/sync_display.py --campaign <name> --from-sheet`. Either copy can be
+  the stale one, so it never overwrites a value a card shows on its own: it fills in what a card lacks, lists each
+  value where card and sheet differ (`Mira:hp — card 9/27, sheet 27/27`), and pushes the sheet's value only for the
+  fields the DM names with `--take "Mira:hp"`; where the card was right, the DM fixes the sheet. It reads the cards
+  from the display it pushes to, through a new `GET /stats` on the display (the token in LAN mode). A slot cell or
+  count it can't read, a blank Left cell, or a Spell Slots row whose label names no level leaves the card's values
+  and is named; Pact Magic slots are checked at the level the card shows them at. Rests and level-ups settle the
+  differences first, work from the settled sheet, then take only the differences the sync lists; `/dm:dnd end`
+  settles each card against its sheet, a level-up pushes only what the level changes, and the load reads temp HP
+  from the sheet instead of zeroing it. The sheet template gains a `**Coin:**` line (an older sheet's `**Currency:**` line still
+  reads) and a `## Resources` table (Name | Used | Max) for Wild Shape, Ki, superiority dice and the like, and the
+  card shows the matching `coin` and `resources` fields.
 
 ## [2.10.0] — 2026-12-18 — Reactions before the hit, the story on the phone, and NPCs who only know what they have learned
 

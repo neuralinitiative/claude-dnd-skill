@@ -311,26 +311,30 @@ If `check_input.py` returns output, prepend it to the player's terminal input wh
 - Timed effect starts → `--effect-start "NAME:SPELL:DURATION[:conc]"` bundled with narration send
 - Timed effect ends → `--effect-end "NAME:SPELL"` bundled with narration send
 - Faction standing changes → `--factions '[...]'` (full replace)
-- Quest opens, changes or closes → update `## Active Quests`, then `--quests '[...]'` (full replace), the same turn
 - Combat start → `--turn-order`; each turn → `--turn-current`; end → `--turn-clear`
-- Level up → push the full stats as at load (`--json`: ability scores, AC, `sheet` features and spells), then sync as below
-- Every continuity micro-save, rest and level-up, and after a context compaction → `sync_display.py --campaign <name> --from-sheet` (every card whole from its sheet; see below)
-- Time passes in the fiction (a talk, a search, a ride, a rest) → `calendar.py advance` or `rest`, then `--world-time`, the same turn
-- A card that should go (a companion who left, a card under a wrong name) → `--remove-player "Name"`
+- Level up → push what the level changes (`--json`: `class`, ability scores, AC, `sheet` features and spells; never `hp`), then sync as below
+- Long rest → restore HP, hit dice, spell slots, second wind; push `--world-time` with updated time
+- Any rest or time advance → push `--world-time`
+- Every continuity micro-save, rest and level-up, and after a context compaction → `sync_display.py --campaign <name> --from-sheet`, then settle each difference it lists (see below)
 
 **Keep the clock honest.** The world clock is continuity, not decoration. Narrate consistently with the time you last pushed, and advance it *deliberately* when an action costs time — a brief exchange is a few minutes, a search or a shopping trip is longer, a rest or a journey longer still. Never let the time of day drift on its own or silently reset between scenes. If the clock and the fiction ever disagree, reconcile it to the truth with a fresh `--world-time` push rather than compounding the error; setting it *backward* to the correct time is fine and undoes nothing. Timed effects in `tracker.py` run on in-game time, never the wall clock: they move when a turn ticks, when `tracker.py effect advance <time>` runs, and when `calendar.py advance` or `rest` moves the date — so advance the calendar for a journey or a rest and the effects follow.
 
 ---
 
 ## Display Sync Script — `scripts/sync_display.py`
-Rebuilds every card on the display from `characters/*.md` (read by `session_recap.py`'s sheet parser) and pushes absolute values: level, HP and temp HP, XP, hit dice, spell slots, coin (`**Coin:**`), class-feature uses (`## Resources`), and Inspiration when the sheet has an `**Inspiration:**` line. A value the sheet doesn't record (no Temp HP line, no `## Resources` table with Used or Left and Max columns) is left as the display has it, and a spell-slot level the sheet has no slots for leaves the card; conditions, concentration and timed effects stay with `tracker.py` and the `--stat-*` flags. Only cards already on the display are pushed, since cards merge by exact name and a push under another name would add a card; a sheet with no card is named instead.
+Checks every card on the display against `characters/*.md` (read by `session_recap.py`'s sheet parser): level, HP, temp HP, XP, hit dice, each spell-slot level, coin (`**Coin:**`), each class-feature counter (`## Resources`), and Inspiration when the sheet has an `**Inspiration:**` line. Either copy can be the stale one (after a compaction it is often the sheet), so it never overwrites a value the card shows on its own:
+- a value the card doesn't show in any form is filled in from the sheet. A counter named in another case, hit dice without a die, and coin written another way (`0 gp` for `0gp 0sp 0cp`) count as shown, and the template's untouched `0gp 0sp 0cp` fills nothing;
+- a value card and sheet hold differently is listed, not pushed, under the name `--take` uses: `Mira:hp — card 9/27, sheet 27/27`. A slot level or counter the card shows and the sheet doesn't reads `sheet none`; taking it removes it from the card;
+- a value the sheet doesn't record (no Temp HP line, no `## Resources` table with a Used or Left column) is left alone, and so is one it can't read, a slot cell that isn't a number or a blank Left cell: the line names the cell and the card keeps its value. A count written `2/3` is two of three.
+
+A Spell Slots row is read by its label (`1st`, `1st level`, `Level 1`, `1`); a row whose label names no level is named and skipped, and then no slot level reads `sheet none`. A Pact Magic row (`Pact`, `Pact (3rd)`, `Warlock`) is checked at the level the card shows pact slots at; one that names no level, for a card that shows none, is skipped the same way, since `--slot-use` takes a level. Conditions, concentration and timed effects stay with `tracker.py` and the `--stat-*` flags. Only cards already on the display are checked, since cards merge by exact name and a push under another name would add a card; a sheet with no card is named instead, with the values of each card that has no sheet, to settle before that card is replaced.
 
 ```bash
-python3 ${CLAUDE_SKILL_DIR}/scripts/sync_display.py --campaign <name> --from-sheet             # push; print what was out of step
-python3 ${CLAUDE_SKILL_DIR}/scripts/sync_display.py --campaign <name> --from-sheet --dry-run   # print only
+python3 ${CLAUDE_SKILL_DIR}/scripts/sync_display.py --campaign <name> --from-sheet                       # fill in; list differences
+python3 ${CLAUDE_SKILL_DIR}/scripts/sync_display.py --campaign <name> --from-sheet --take "Mira:hp" "Mira:slots-1"   # push these from the sheet
 ```
 
-It prints one line per value the display had wrong (`Mira: HP 12/27 → 18/27`), or `Mira: matches the sheet`, and exits 1, dry run included, when the display can't be reached or the campaign has no sheets. It finds the display the way `push_stats.py` does (`DND_DISPLAY_PORT`, the LAN token) and reads the cards from the `stats.json` the display keeps in its runtime directory, so a second display needs its own `DND_RUNTIME_DIR` here too (`display/README.md` → *Port*). When to run it: *Display sync* in SKILL.md.
+Settle each difference from what happened in play: take the sheet's value where the sheet is right; where the card is right, fix the sheet, which the next load pushes from. A `--take` that names no listed difference exits 2 and pushes nothing; the script exits 1 when the display can't be reached, its cards can't be read, the campaign has no sheets, or no card has a sheet's name. It finds the display, and its LAN token, the way `push_stats.py` does (`DND_DISPLAY_PORT`; `display/README.md` → *Port*), and asks that display for its cards (`GET /stats`), so the cards it checks are the ones its pushes land on. When to run it: *Display sync* in SKILL.md.
 
 ---
 

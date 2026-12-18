@@ -11,209 +11,24 @@ string and a `resources` list ({name, used, max}), the same fields
 shows with Second Wind as uses left of the maximum, dimmed when none are left.
 
 These tests run the real display app on a spare local port and drive headless
-Chrome over its DevTools pipe (stdlib only): cards go in through POST /stats
-and reach the page over /stream, the way the DM's pushes do, and the checks
-read the rendered card. They skip when Chrome is missing, and on Windows,
-where the DevTools pipe needs file descriptors 3 and 4.
+Chrome through tests/chrome_harness.py: cards go in through POST /stats and
+reach the page over /stream, the way the DM's pushes do, and the checks read
+the rendered card. They skip when no Chrome or Chromium is installed, and for
+now on Windows.
 """
 from __future__ import annotations
 
-import contextlib
-import importlib.util
 import json
 import os
-import select
-import shutil
-import subprocess
 import sys
 import tempfile
-import threading
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-REPO = Path(__file__).resolve().parent.parent
-DISPLAY = REPO / "skills" / "dnd" / "display"
-
-
-def _find_chrome() -> str | None:
-    if sys.platform == "win32":
-        return None
-    for var in ("CHROME_BIN", "CHROME_PATH"):
-        path = os.environ.get(var, "")
-        if path and os.path.isfile(path):
-            return path
-    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"):
-        path = shutil.which(name)
-        if path:
-            return path
-    mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    return mac if os.path.isfile(mac) else None
-
-
-CHROME = _find_chrome()
-
-
-class _Chrome:
-    """Headless Chrome on its DevTools pipe: JSON messages ending in NUL,
-    read by Chrome from fd 3 and written to fd 4."""
-
-    def __init__(self) -> None:
-        import fcntl
-
-        # A Chrome helper still exiting can leave a file in the profile: that
-        # must not fail the run (3.10+).
-        self._profile = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        to_chrome_r, self._to_chrome = os.pipe()
-        self._from_chrome, from_chrome_w = os.pipe()
-
-        # Lift both pipe ends clear of 3 and 4, so neither dup2 below clobbers
-        # the other. A small Python step puts them on 3 and 4 and execs Chrome:
-        # preexec_fn could do it, but it is unsafe while other threads run, and
-        # the suite leaves server threads behind.
-        to_chrome_hi = fcntl.fcntl(to_chrome_r, fcntl.F_DUPFD_CLOEXEC, 10)
-        from_chrome_hi = fcntl.fcntl(from_chrome_w, fcntl.F_DUPFD_CLOEXEC, 10)
-        os.close(to_chrome_r)
-        os.close(from_chrome_w)
-        onto_3_and_4 = ("import os, sys; r, w = int(sys.argv[1]), int(sys.argv[2]);"
-                        " os.dup2(r, 3); os.dup2(w, 4); os.close(r); os.close(w);"
-                        " os.execv(sys.argv[3], sys.argv[3:])")
-        self._proc = subprocess.Popen(
-            [sys.executable, "-I", "-c", onto_3_and_4, str(to_chrome_hi), str(from_chrome_hi),
-             CHROME, "--headless=new", "--remote-debugging-pipe",
-             f"--user-data-dir={self._profile.name}", "--no-first-run",
-             "--no-default-browser-check", "--disable-gpu", "--disable-extensions",
-             "--no-sandbox", "--window-size=1440,900",
-             # The cookie store's key would come from the macOS keychain or a
-             # Linux keyring: a prompt nobody answers stalls every request.
-             "--use-mock-keychain", "--password-store=basic", "about:blank"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            pass_fds=(to_chrome_hi, from_chrome_hi))
-        os.close(to_chrome_hi)
-        os.close(from_chrome_hi)
-        self._buf = b""
-        self._id = 0
-        self._session = None
-        try:
-            target = self._call("Target.createTarget", {"url": "about:blank"})["targetId"]
-            self._session = self._call("Target.attachToTarget",
-                                       {"targetId": target, "flatten": True})["sessionId"]
-            self._call("Network.enable")
-            # Keep the page offline: the web fonts are the only outside requests.
-            self._call("Network.setBlockedURLs",
-                       {"urls": ["*fonts.googleapis.com*", "*fonts.gstatic.com*"]})
-        except AssertionError as e:
-            self.close()
-            raise unittest.SkipTest(f"Chrome found but could not be driven: {e}")
-
-    def _call(self, method: str, params: dict | None = None, timeout: float = 20) -> dict:
-        self._id += 1
-        msg = {"id": self._id, "method": method, "params": params or {}}
-        if self._session:
-            msg["sessionId"] = self._session
-        data = json.dumps(msg).encode("utf-8") + b"\0"
-        while data:
-            data = data[os.write(self._to_chrome, data):]
-        deadline = time.monotonic() + timeout
-        while True:
-            while b"\0" not in self._buf:
-                left = deadline - time.monotonic()
-                if left <= 0 or not select.select([self._from_chrome], [], [], left)[0]:
-                    raise AssertionError(f"Chrome did not answer {method}")
-                chunk = os.read(self._from_chrome, 1 << 16)
-                if not chunk:
-                    raise AssertionError("Chrome exited")
-                self._buf += chunk
-            raw, self._buf = self._buf.split(b"\0", 1)
-            reply = json.loads(raw)
-            if reply.get("id") == self._id:
-                if "error" in reply:
-                    raise AssertionError(f"{method}: {reply['error']}")
-                return reply.get("result", {})
-
-    def navigate(self, url: str) -> None:
-        self._call("Page.navigate", {"url": url})
-
-    def js(self, expression: str):
-        r = self._call("Runtime.evaluate", {"expression": expression,
-                                            "returnByValue": True, "awaitPromise": True})
-        if "exceptionDetails" in r:
-            raise AssertionError(r["exceptionDetails"].get("exception", r["exceptionDetails"]))
-        return r["result"].get("value")
-
-    def wait_for(self, expression: str, timeout: float = 10):
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                value = self.js(expression)
-            except AssertionError:
-                value = None
-            if value:
-                return value
-            if time.monotonic() > deadline:
-                raise AssertionError(f"timed out waiting for: {expression}")
-            time.sleep(0.05)
-
-    def close(self) -> None:
-        # Ask Chrome to quit and wait until it has. Killing the main process at
-        # once left its helpers writing into the profile while it was deleted
-        # ("Directory not empty"). Browser.close goes to the browser, not the
-        # page's session; closing the pipe after it tells Chrome to quit too.
-        # Kill only if it doesn't go.
-        self._session = None
-        try:
-            self._call("Browser.close", timeout=5)
-        except Exception:
-            pass                          # it may close the pipe before it answers
-        for fd in (self._to_chrome, self._from_chrome):
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-        try:
-            self._proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            self._proc.kill()
-            self._proc.wait(timeout=10)
-        self._profile.cleanup()
-
-
-@contextlib.contextmanager
-def _runtime(rt_dir: Path):
-    """Point the display's runtime dir at `rt_dir` for imports made inside.
-
-    runtime_paths resolves the dir once, at import, so it is re-imported here
-    and the previous copy is put back afterwards for the other tests.
-    """
-    saved = sys.modules.pop("runtime_paths", None)
-    try:
-        with mock.patch.dict(os.environ, {"DND_RUNTIME_DIR": str(rt_dir)}):
-            yield
-    finally:
-        sys.modules.pop("runtime_paths", None)
-        if saved is not None:
-            sys.modules["runtime_paths"] = saved
-
-
-def _load_app(rt_dir: Path):
-    if str(DISPLAY) not in sys.path:
-        sys.path.insert(0, str(DISPLAY))
-    with _runtime(rt_dir):
-        spec = importlib.util.spec_from_file_location(
-            f"_coin_resources_app_{id(rt_dir)}", DISPLAY / "dnd-display-app.py")
-        mod = importlib.util.module_from_spec(spec)
-        # Flask finds templates/ next to the module through sys.modules.
-        sys.modules[spec.name] = mod
-        try:
-            spec.loader.exec_module(mod)
-        except ImportError as exc:                        # Flask or another dependency absent
-            raise unittest.SkipTest(f"display app not importable: {exc}")
-        finally:
-            sys.modules.pop(spec.name, None)
-    if not Path(mod.LOG_FILE).resolve().is_relative_to(rt_dir.resolve()):
-        raise AssertionError(f"the app would write its log outside the test folder: {mod.LOG_FILE}")
-    return mod
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from chrome_harness import (CHROME, WEB_FONTS, AppServer, Chrome,  # noqa: E402
+                            load_display_app, untried_on_windows)
 
 
 #: The card as the page shows it: its quick stats and feature lines.
@@ -229,46 +44,42 @@ _CARD = """((name) => {
 })"""
 
 
-@unittest.skipUnless(CHROME, "Chrome not found (or Windows: no DevTools pipe)")
+@unittest.skipUnless(CHROME, "Chrome or Chromium not available")
+@untried_on_windows
 class CoinAndResourcesOnTheCardTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.chrome = _Chrome()
+        cls.browser = Chrome()
+        cls.chrome = cls.browser.page
+        cls.chrome.block_urls(WEB_FONTS)
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls.chrome.close()
+        cls.browser.close()
 
     def setUp(self) -> None:
-        try:
-            from werkzeug.serving import make_server
-        except ImportError as exc:                        # Flask (and so werkzeug) absent
-            raise unittest.SkipTest(f"display app not importable: {exc}")
-
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        root = Path(self._tmp.name)
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
         # The page posts settings on load: keep every write in the temp dir.
-        self._env = mock.patch.dict(os.environ, {"DND_CAMPAIGN_ROOT": str(root),
-                                                 "DND_RUNTIME_DIR": str(root / ".runtime")})
-        self._env.start()
-        self.addCleanup(self._env.stop)
-        self.app = _load_app(root / ".runtime")
+        env = mock.patch.dict(os.environ, {"DND_CAMPAIGN_ROOT": str(root),
+                                           "DND_RUNTIME_DIR": str(root / ".runtime")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.app = load_display_app(root / ".runtime")
         self.client = self.app.app.test_client()
-        self.server = make_server("127.0.0.1", 0, self.app.app, threaded=True)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.server = AppServer(self.app.app)
 
     def tearDown(self) -> None:
         self.chrome.navigate("about:blank")     # drops the page's /stream connection
-        self.server.shutdown()
-        self.server.server_close()
+        self.server.close()
 
     def push(self, body: dict) -> None:
         r = self.client.post("/stats", json=body)
         self.assertIn(r.status_code, (200, 204), r.data)
 
     def open_display(self) -> None:
-        self.chrome.navigate(f"http://127.0.0.1:{self.server.server_port}/")
+        self.chrome.navigate(self.server.base + "/")
         self.chrome.wait_for("document.getElementById('sidebar')"
                              " && document.getElementById('sidebar').classList.contains('has-data')")
 

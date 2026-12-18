@@ -2,21 +2,25 @@
 
 WHY
 ===
-The cards drifted at every point of play: the clock, coin, HP, XP, spell
-slots, quests, companion cards. Fight turns pushed most changes, the end of a
-session some, and ordinary beats almost none. The cause is two copies of each
-number, the sheet and the display, written by separate delta calls that
-nothing reconciles. The rules:
+The cards drifted at every point of play: coin, HP, XP, spell slots. The
+cause is two copies of each number, the sheet and the display, written by
+separate delta calls that nothing reconciles. Either copy can be the stale
+one: after a compaction it is often the sheet, so a push from the sheet would
+put a wounded caster back at full HP. The rules:
 
   * the sheet is the record and the display a view of it, written in that
-    order, in the same turn;
-  * the clock, quests and companion cards are pushed the turn they change;
-  * every card is pushed whole from its sheet at every micro-save, rest,
-    level-up and compaction (`scripts/sync_display.py --from-sheet`), never
-    by deltas alone;
-  * cards use exact names, and a card that should go is removed with
-    `push_stats.py --remove-player`;
-  * `/dm:dnd end` checks each card against its sheet.
+    order, in the same turn, under the card's exact name;
+  * at every micro-save, rest, level-up and compaction the DM runs
+    `scripts/sync_display.py --from-sheet`, which fills in what a card lacks
+    and lists each difference without pushing it; the DM settles each from
+    what happened in play: `--take` the sheet's value, or fix the sheet;
+  * nothing else pushes the sheet's numbers over a live card: a rest or
+    level-up settles the differences first, works from the settled sheet,
+    and then takes only the differences the sync lists; a level-up pushes
+    only what the level changes; the load reads temp HP from the sheet
+    rather than zeroing it;
+  * `/dm:dnd end` checks each card against its sheet, and settles a card
+    shown under another name before replacing it.
 
 The guard is on that prose, and on the sheet template the script reads: a
 rule that points at a line or table the template never creates is one the
@@ -53,33 +57,38 @@ class DisplaySyncRuleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         skill = _read("SKILL.md")
-        start = skill.index("**Display sync (when `_display_running = true`):**")
-        cls.sync = _flat(skill[start: skill.index("\n## ", start)])
+        start = skill.index("**The sheet is the record; the display is a view of it.**")
+        cls.sync = _flat(skill[start: skill.index("\n\n", start)])
         cls.skill = _flat(skill)
 
     def test_the_sheet_is_written_first_then_the_display_in_the_same_turn(self):
-        self.assertIn("The sheet is the record; the display is a view of it.", self.sync)
-        self.assertIn("write it to the sheet first, then push it, in the same turn", self.sync)
+        self.assertIn("to the sheet first, then push it, in the same turn", self.sync)
 
-    def test_the_clock_quests_and_companion_cards_are_pushed_the_turn_they_change(self):
-        self.assertIn("Push the turn it changes", self.sync)
-        for what in ("`--world-time`", "`--quests`", "A companion's card"):
-            self.assertIn(what, self.sync)
+    def test_cards_use_exact_names(self):
+        self.assertIn("under the card's exact name", self.sync)
 
-    def test_cards_are_reconciled_whole_from_the_sheet_never_by_deltas_alone(self):
-        self.assertIn("Reconcile from the sheet, never by deltas alone.", self.sync)
+    def test_the_sync_runs_at_each_micro_save_rest_level_up_and_compaction(self):
         self.assertIn(SYNC, self.sync)
-        for moment in ("continuity micro-save", "rest", "level-up", "context compaction"):
+        for moment in ("micro-save", "rest", "level-up", "context compaction"):
             self.assertIn(moment, self.sync)
 
-    def test_the_micro_save_pushes_every_card_from_its_sheet(self):
+    def test_each_difference_is_settled_from_play_not_pushed_from_the_sheet(self):
+        # After a compaction the sheet is the copy most likely to be stale.
+        self.assertIn("lists each value where card and sheet differ, pushing none.", self.sync)
+        self.assertIn("Settle each from what happened in play", self.sync)
+        self.assertIn('`--take "<Name>:<field>"` pushes the sheet\'s value', self.sync)
+        self.assertIn("where the card was right, fix the sheet", self.sync)
+
+    def test_the_rule_does_not_repeat_the_clock_and_quest_rules(self):
+        # They have their own homes: Keep the clock honest, and the rule that
+        # a job given or finished is written down the turn it happens.
+        for repeat in ("--world-time", "--quests", "calendar.py"):
+            self.assertNotIn(repeat, self.sync)
+
+    def test_the_micro_save_checks_every_card(self):
         micro = self.skill[self.skill.index("**Continuity micro-save (autosave).**"):]
         micro = micro[:micro.index(" - **", 1)]
-        self.assertIn("sync_display.py", micro)
-
-    def test_cards_use_exact_names_and_leave_with_remove_player(self):
-        self.assertIn("Cards merge by exact name", self.sync)
-        self.assertIn('`push_stats.py --remove-player "<Name>"`', self.sync)
+        self.assertIn("check the cards with `sync_display.py`", micro)
 
 
 class DisplaySyncCommandTests(unittest.TestCase):
@@ -87,27 +96,62 @@ class DisplaySyncCommandTests(unittest.TestCase):
     def setUpClass(cls):
         cls.commands = _read("SKILL-commands.md")
 
-    def test_the_end_of_a_session_checks_each_card_against_its_sheet(self):
+    def test_the_end_of_a_session_settles_each_card_against_its_sheet(self):
         end = _flat(_section(self.commands, "## `/dm:dnd end`"))
         self.assertIn("check each card against its sheet", end)
         self.assertIn(SYNC, end)
+        self.assertIn("fix the sheet where the card was right", end)
         # Before the display is stopped, or there is nothing to check.
         self.assertLess(end.index(SYNC), end.index("Stop the display"))
 
-    def test_rests_and_level_ups_push_the_whole_card(self):
-        for heading in ("## `/dm:dnd rest <short|long>`", "## `/dm:dnd level up [name]`"):
-            with self.subTest(heading):
-                self.assertIn(SYNC, _flat(_section(self.commands, heading)))
+    def test_a_card_under_another_name_is_settled_before_it_is_replaced(self):
+        end = _flat(_section(self.commands, "## `/dm:dnd end`"))
+        step = end[end.index("e4."):end.index(" f. ")]
+        self.assertIn("settle them against that sheet first", step)
+        self.assertLess(step.index("settle them against that sheet first"),
+                        step.index("--remove-player"))
 
-    def test_a_level_up_also_pushes_what_the_sync_does_not_carry(self):
-        # The sync carries the numbers; a new level also changes ability
-        # scores, AC, features and spells, which only the full push carries.
+    def _steps(self):
+        rest = _flat(_section(self.commands, "## `/dm:dnd rest <short|long>`"))
         level_up = _flat(_section(self.commands, "## `/dm:dnd level up [name]`"))
-        self.assertIn("push_stats.py --json", level_up)
-        self.assertIn("ability scores, AC, features and spells", level_up)
+        long_at = rest.index("**Long (8 hours):**")
+        return {"short rest": (rest[:long_at], "character.py hitdie"),
+                "long rest": (rest[long_at:], "character.py rest long"),
+                "level-up": (level_up, "character.py levelup")}
+
+    def test_rests_and_level_ups_settle_the_cards_before_working_from_the_sheet(self):
+        # After a compaction the sheet can be the stale copy: a rest or level
+        # worked out from it would put a wounded card back at full HP.
+        for step, (text, works_it_out) in self._steps().items():
+            with self.subTest(step):
+                self.assertIn("settle each difference it lists", text)
+                self.assertLess(text.index("settle each difference it lists"),
+                                text.index(works_it_out))
+
+    def test_rests_and_level_ups_take_only_the_differences_listed(self):
+        # A field already in step isn't a difference: naming it stops the
+        # whole run, so the step names none of its own.
+        for step, (text, works_it_out) in self._steps().items():
+            with self.subTest(step):
+                after = text[text.index(works_it_out):]
+                self.assertIn("take each difference it lists", after)
+                self.assertNotRegex(after, r'--take "<Name>:(hp|level|hit-dice)"')
+
+    def test_a_level_up_pushes_only_what_the_sync_does_not_carry(self):
+        # The load's push carries "temp": 0, "conditions": [] and
+        # "inspiration": 0: sent again at a level-up it would wipe live ones.
+        level_up = _flat(_section(self.commands, "## `/dm:dnd level up [name]`"))
+        self.assertNotIn("full stats as at load", level_up)
+        self.assertIn("`class`, `ability_scores`, `ac` and `sheet` (features, spells)", level_up)
+        self.assertIn("never `hp`, `conditions` or `inspiration`", level_up)
         when = _flat(_read("SKILL-scripts.md"))
         when = when[when.index("**When to push stats:**"):]
-        self.assertIn("Level up → push the full stats as at load", when)
+        self.assertNotIn("full stats as at load", when)
+
+    def test_the_load_reads_temp_hp_from_the_sheet(self):
+        load = _section(self.commands, "## `/dm:dnd load")
+        self.assertIn('"hp": {"current": N, "max": N, "temp": N}', load)
+        self.assertNotIn('"temp": 0', load)
 
     def test_the_load_push_carries_coin_and_resources(self):
         load = _section(self.commands, "## `/dm:dnd load")
@@ -119,10 +163,22 @@ class DisplaySyncScriptDocTests(unittest.TestCase):
     def test_the_script_is_documented_with_when_to_run_it(self):
         scripts = _flat(_read("SKILL-scripts.md"))
         self.assertIn("## Display Sync Script — `scripts/sync_display.py`", _read("SKILL-scripts.md"))
-        self.assertIn("--dry-run", scripts)
+        self.assertIn('--take "Mira:hp"', scripts)
+        self.assertNotIn("--dry-run", scripts)
+        # The cards come from the display it pushes to, not from a file
+        # that can be another display's.
+        self.assertIn("asks that display for its cards (`GET /stats`)", scripts)
+        self.assertNotIn("reads the cards from the `stats.json`", scripts)
         when = scripts[scripts.index("**When to push stats:**"):]
         self.assertIn(SYNC, when)
-        self.assertIn("--quests", when)
+
+    def test_the_readmes_describe_the_check_not_a_rebuild(self):
+        for name in ("README.md", "skills/dnd/display/README.md"):
+            with self.subTest(name):
+                text = _flat((ROOT / name).read_text(encoding="utf-8"))
+                sync = text[text.index("sync_display.py"):][:600]
+                self.assertTrue("--take" in sync)
+                self.assertFalse("--dry-run" in sync or "rebuilds every card" in sync)
 
 
 class SheetTemplateTests(unittest.TestCase):
