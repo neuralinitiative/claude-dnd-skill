@@ -450,16 +450,18 @@ For iOS: open `http://<your-ip>:8080/cert.pem` in Safari → tap Allow → Setti
 
 ![Player input panel — staging an action from a phone](screenshots/screenshot-player-input.png)
 
-Players open the companion in their phone browser. Each device binds to a party character, and the input view shows that player's turn flow as a plain **status strip** so they always know where their turn stands:
+Players open the companion in their phone browser. Each device binds to a party character, and the input view shows that player's turn flow as a plain **status strip** so they always know where their turn stands (while it's their move, the strip stays hidden and leaves the room to the story):
 
 ```
-Your move  →  Sending…  →  Sent to the DM  →  ✓ The DM has your move  →  The DM is narrating…  →  Your move
+(your move)  →  Sending…  →  Sent to the DM  →  ✓ The DM has your move  →  The DM is narrating…  →  (your move)
 ```
 
 1. **Type and send** — staging is **one tap**. The action sends to the DM immediately (auto-ready) — no separate Stage / Mark Ready step. **Skip** passes the turn without typing.
-2. **Sent → received** — the strip flips to *Sent to the DM*, then to a **`✓ The DM has your move`** toast the moment the DM actually picks the action up off the queue (not just when it's staged), then *The DM is narrating…*, then back to *Your move*. This closes the loop so a player can always tell whether their turn is in.
+2. **Sent → received** — the strip flips to *Sent to the DM*, then to a **`✓ The DM has your move`** toast the moment the DM actually picks the action up off the queue (not just when it's staged), then *The DM is narrating…*, then clears for the next move. This closes the loop so a player can always tell whether their turn is in.
 
 The **Move** tab also shows the story itself above the action box, so a player can read what just happened without looking up at the shared screen. It types at half the desktop speed (72 ms per character) to stay readable on a small screen, whatever Type Speed the browser has saved on the full display. Roll and Sheet hide it; back on Move it opens at the newest line, or where the player was if they had scrolled back to re-read.
+
+The Move tab keeps its controls compact so the story gets most of the screen: the sections sit close together, and the tabs, Stage and Skip Turn are 44px touch targets, with Skip Turn at the far end of Stage's row. **Full Display** (back to the full view on this device) is in the ⚙ menu.
 
 The panel shows a **"Next Turn"** countdown pie clock that loops at the configured autorun interval.
 

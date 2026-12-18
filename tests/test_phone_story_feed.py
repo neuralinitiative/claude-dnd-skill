@@ -310,8 +310,8 @@ class PhoneStoryFeedTest(unittest.TestCase):
         self.assertGreaterEqual(pill["top"], b["feed"]["top"])
         self.assertLessEqual(pill["bottom"], b["feed"]["bottom"], "the pill hangs below the feed")
         under = page.js(_UNDER_FEED)
-        self.assertAlmostEqual(under["status"] - b["feed"]["bottom"], under["gap"], delta=1,
-                               msg="the pill takes room between the feed and the turn status")
+        self.assertAlmostEqual(under["next"] - b["feed"]["bottom"], under["gap"], delta=1,
+                               msg="the pill takes room between the feed and the next section")
         self.assertLessEqual(abs((pill["left"] + pill["right"]) / 2 - 390 / 2), 2, "the pill is off centre")
         page.js(_TAB % "roll")
         self.assertEqual(page.js(_SHOWN % '["new-content-pill"]'), {"new-content-pill": False},
@@ -423,10 +423,13 @@ _ROLL_ON_NEXT_SCROLL = r"""(() => {
   obs.observe(content, { childList: true, subtree: true });
   return true;
 })()"""
-#: Where the turn status's margin box starts, and the spacing between Move's sections.
-_UNDER_FEED = r"""(s => ({ status: s.getBoundingClientRect().top - parseFloat(getComputedStyle(s).marginTop),
-   gap: parseFloat(getComputedStyle(document.getElementById('input-body')).rowGap) }))
-(document.getElementById('phone-status'))"""
+#: Where the margin box of the first rendered section after the pill starts
+#: (the turn status hides while there is nothing to report), and the spacing
+#: between Move's sections.
+_UNDER_FEED = r"""(s => { while (s && !s.getClientRects().length) s = s.nextElementSibling;
+  return { next: s.getBoundingClientRect().top - parseFloat(getComputedStyle(s).marginTop),
+           gap: parseFloat(getComputedStyle(document.getElementById('input-body')).rowGap) }; })
+(document.getElementById('new-content-pill').nextElementSibling)"""
 #: Which of the given element ids are on screen (rendered with a size).
 _SHOWN = r"""(ids => Object.fromEntries(ids.map(id => {
   const el = document.getElementById(id);

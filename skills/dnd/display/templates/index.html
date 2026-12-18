@@ -2539,33 +2539,6 @@
     font-style: italic;
   }
 
-  /* Input-view: small "Full Display" toggle bottom-left */
-  #full-mode-btn {
-    position: fixed;
-    bottom: 14px;
-    left: 14px;
-    z-index: 7;
-    background: rgba(10, 6, 2, 0.55);
-    border: 1px solid rgba(180, 140, 60, 0.35);
-    border-radius: 6px;
-    padding: 5px 10px;
-    color: rgba(180, 140, 60, 0.6);
-    font-family: 'Cinzel', serif;
-    font-size: 8.5px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    cursor: pointer;
-    opacity: 0.5;
-    transition: opacity 0.2s, color 0.15s, background 0.15s;
-    display: none;
-  }
-  body.input-only #full-mode-btn { display: block; }
-  #full-mode-btn:hover {
-    opacity: 1;
-    color: rgba(220, 185, 100, 1);
-    background: rgba(20, 12, 4, 0.85);
-  }
-
   /* Bound character header + Roll-button pulse on DM request */
   #dp-bound {
     text-align: center;
@@ -2866,15 +2839,6 @@
     color: rgb(20, 14, 6);
   }
   :root[data-theme="light"] #phone-mode-menu .pm-empty { color: rgba(110, 75, 20, 0.6); }
-  :root[data-theme="light"] #full-mode-btn {
-    background: rgba(250, 240, 215, 0.85);
-    border-color: rgba(140, 95, 20, 0.45);
-    color: rgba(110, 75, 20, 0.85);
-  }
-  :root[data-theme="light"] #full-mode-btn:hover {
-    background: rgba(255, 245, 220, 1);
-    color: rgb(70, 50, 18);
-  }
 
   /* TTS per-block bar (v1.10.0) — dim bronze against parchment */
   :root[data-theme="light"] .tts-play-btn,
@@ -3426,13 +3390,6 @@
   /* B2 — dice call-out: looser leading + lighter weight so wrapped rolls read clearly */
   :root[data-skin="editorial"] .dice-result{ font-weight:600; line-height:2.05; letter-spacing:.05em; padding:1.05em 1.4em; }
 
-  /* D1 — phone "Full Display" return button, themed + tappable */
-  :root[data-skin="editorial"] body.input-only #full-mode-btn{
-    background:var(--e-strong); color:var(--e-on-strong);
-    border:1px solid var(--e-hair-strong); border-left:3px solid var(--e-accent); border-radius:7px;
-    font-family:'Syne',sans-serif; font-weight:700; font-size:10px; letter-spacing:.14em; text-transform:uppercase;
-    opacity:1; padding:11px 16px; min-height:40px; }
-
   /* D2 — phone composer keeps comfortable padding at any font size */
   :root[data-skin="editorial"] body.input-only #player-input-text{
     padding:16px !important; box-sizing:border-box; }
@@ -3953,6 +3910,95 @@
     body:not(.input-only) #audio-controls .theme-label { font-size: 11.25px; }
     body:not(.input-only) #audio-controls .ts-btn { font-size: 18px; }
   }
+</style>
+<style id="phone-compact">
+  /* Phone view: the Move tab's controls stay compact so the story feed gets
+     the screen. Top to bottom: */
+
+  /* Tabs and the footer's buttons share one height, a 44px touch target (the
+     tabs and Stage were 48px, the other buttons smaller). Tabs and Stage take
+     12px text; editorial's tabs keep the size and side padding that fit four
+     Syne labels (the journal-notes block). */
+  body.input-only .dp-tab,
+  body.input-only #input-body[data-active-tab="move"] #stage-btn,
+  body.input-only #skip-turn-btn {
+    box-sizing: border-box; height: 44px; min-height: 0;
+    padding-top: 0; padding-bottom: 0; line-height: 1;
+  }
+  body.input-only .dp-tab,
+  body.input-only #input-body[data-active-tab="move"] #stage-btn { font-size: 12px; }
+  body.input-only #input-body[data-active-tab="move"] #stage-btn { padding-left: 14px; padding-right: 14px; }
+  /* The ⚙ button, fixed over the tab bar's right end, shrinks to stay inside
+     the lower bar, centred on it, instead of hanging over the story; its menu
+     opens 8px under it, as before. A block, so no line box taller than the
+     button lowers it. */
+  body.input-only #phone-settings { top: calc(env(safe-area-inset-top) + 9px); }
+  body.input-only #ph-set-toggle { display: block; height: 26px; }
+  body.input-only #ph-set-menu { top: 34px; }
+  /* The menu's rows took their height from their text, so it changed with
+     the font (42-51px) and Full Display's row stood out: each row is one
+     48px touch target, its text centred. */
+  body.input-only .ph-set-opt {
+    box-sizing: border-box; min-height: 48px; padding-top: 0; padding-bottom: 0;
+  }
+
+  /* Sections sit 4px apart (they were 9px, with 10px round the action box
+     and 12px under the footer), and the feed's own padding is trimmed. */
+  body.input-only #input-body { gap: 4px; padding-bottom: 6px; }
+  body.input-only #input-body[data-active-tab="move"] #text-scroll { padding: 6px 14px 8px; }
+  /* "New ↓" still overlaps the feed's last 40px and takes no room: its top
+     margin is those 40px plus the 4px gap (see the phone-story-feed block). */
+  body.input-only #input-body #new-content-pill { margin-top: -44px; }
+
+  /* The turn status shows only once a move is on its way: the idle "Your
+     move" hint is the state the player is in most of the time. */
+  body.input-only #phone-status.ps-compose { display: none; }
+  /* Sending, sent, the DM narrating: one centred 11px line, not a box, in
+     an ink the skin already uses on this chrome (Stage's gold, the queue's
+     ink on light parchment, editorial's chrome ink), so it reads in every
+     skin and theme. */
+  body.input-only #phone-status,
+  body.input-only #phone-status.ps-sent {
+    margin: 0; padding: 0; border: none; border-radius: 0; background: none;
+    font-family: 'Cinzel', serif; font-weight: 400; font-size: 11px; letter-spacing: 1px;
+    line-height: 1.3; text-align: center; color: rgba(200,165,80,0.85);
+  }
+  :root[data-theme="light"] body.input-only #phone-status { color: rgba(70,50,18,0.9); }
+  :root[data-skin="editorial"] body.input-only #phone-status {
+    font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: .04em; color: var(--e-on-strong);
+  }
+  :root[data-skin="editorial"] body.input-only #phone-status.ps-resolving { color: var(--e-accent); }
+  /* The party's queue line ("1/2 ready" and the names still missing, then
+     "Queued — fires on DM Enter" with a ✓ per name) was 7-8px of faint ink:
+     it takes the status line's size and inks, the names a green that reads
+     on each vellum ground, a space before each. The missing names are no
+     longer dimmed (inline, hence !important): the line lists only those. */
+  body.input-only #waiting-indicator,
+  body.input-only #waiting-indicator .queue-label,
+  body.input-only #waiting-indicator .queue-check {
+    font-size: 11px; letter-spacing: 1px; line-height: 1.3; color: rgba(200,165,80,0.85);
+  }
+  body.input-only #waiting-indicator .queue-check {
+    color: rgb(140,200,120); opacity: 1 !important; margin-left: .6em;
+  }
+  :root[data-theme="light"] body.input-only #waiting-indicator,
+  :root[data-theme="light"] body.input-only #waiting-indicator .queue-label { color: rgba(70,50,18,0.9); }
+  :root[data-theme="light"] body.input-only #waiting-indicator .queue-check { color: rgb(40,95,30); }
+  :root[data-skin="editorial"] body.input-only #waiting-indicator,
+  :root[data-skin="editorial"] body.input-only #waiting-indicator .queue-label,
+  :root[data-skin="editorial"] body.input-only #waiting-indicator .queue-check {
+    font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: .04em; color: var(--e-on-strong);
+  }
+
+  /* The action box and the footer row span the panel like the feed: the
+     box's side margins had pushed it 12px past the right edge. Skip Turn
+     (shown once a character's tab is picked) keeps the row's far left, as
+     before, away from Stage: a slip onto it skips the turn, which can
+     complete the round and lose the move being typed. Full Display, which
+     leaves the page, is a row of the ⚙ menu (the phone init puts it there),
+     far from Stage on every tab. */
+  body.input-only #input-body[data-active-tab="move"] #player-input-text { margin: 2px 0; }
+  body.input-only #input-body[data-active-tab="move"] #input-footer { padding: 0; }
 </style>
 </head>
 <body>
@@ -8892,7 +8938,7 @@ function _onscreenDiceOn() { try { return localStorage.getItem('dnd-onscreen-dic
 //   - Full DM view → "Phone Mode" button drops a character picker pulled
 //     from the latest SSE `stats` payload; click a name to jump to
 //     ?view=input&char=<Name>.
-//   - Input view → "Full Display" button bottom-left strips query params
+//   - Input view → "Full Display" row in the ⚙ menu strips query params
 //     and navigates back to the DM view (useful for reading narration off
 //     the phone without losing the binding next reload).
 // Pure client-side. No server changes needed; the dropdown reads the
@@ -8961,7 +9007,7 @@ function _initModeSwitcher(inputMode) {
     btn.id = 'full-mode-btn';
     btn.type = 'button';
     btn.title = 'Switch to full DM display (read narration off this device)';
-    btn.textContent = '👁 Full Display';
+    btn.innerHTML = '<span>Full Display</span>';
     btn.addEventListener('click', e => {
       e.stopPropagation();
       // Strip ?view, ?char, ?character — keep any other harmless params
@@ -8969,7 +9015,13 @@ function _initModeSwitcher(inputMode) {
       ['view', 'char', 'character'].forEach(k => url.searchParams.delete(k));
       window.location.href = url.pathname + (url.searchParams.toString() ? '?' + url.searchParams.toString() : '');
     });
-    document.body.appendChild(btn);
+    // A row of the ⚙ menu: fixed to the screen's corner it sat over every
+    // tab, the Sheet's text included, and a slip onto it beside Stage would
+    // leave the page and lose the draft.
+    const menu = document.getElementById('ph-set-menu');
+    btn.className = 'ph-set-opt';
+    if (menu) menu.appendChild(btn);
+    else document.body.appendChild(btn);
     return;
   }
 
