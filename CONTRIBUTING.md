@@ -23,6 +23,14 @@ You retain copyright on your own contributions. AGPL-3.0-or-later applies forwar
 4. CI runs the test suite on Linux, macOS and Windows across Python 3.10 and 3.13, plus a non-UTF-8 locale job; the maintainer also reviews every PR by hand
 5. The maintainer may apply minor hardening on top of merged PRs (e.g. tightening defaults, adding SRI on CDN-loaded assets) — these are documented as separate follow-up commits in the same release, never as edits to your work
 
+## Browser tests
+
+Tests that check the display in a real browser use `tests/chrome_harness.py`:
+headless Chrome driven over DevTools with the standard library, and the display
+app served from the test process. Start a new browser test from it rather than
+a copy, so a fix to starting or closing Chrome lands once. The tests skip when no
+Chrome or Chromium is found; set `CHROME_BIN` to point at one.
+
 ## Security scan
 
 The plugin is listed in the HOL awesome-ai-plugins catalog, which scans it.
