@@ -13,23 +13,23 @@ subprocess on a free port with a throwaway data root, narration goes in through
 `/chunk` the way `send.py` sends it, and the assertions read the rendered page:
 layout boxes, computed styles and scroll positions.
 
-Chrome is driven over its DevTools pipe, so nothing needs installing. The tests
-skip when no Chrome is found (set CHROME_BIN to point at one) and on Windows,
-where the pipe needs inherited file descriptors.
+Chrome is driven through tests/chrome_harness.py, so nothing needs installing.
+The tests skip when no Chrome is found (set CHROME_BIN to point at one), and
+for now on Windows.
 """
 from __future__ import annotations
 
 import json
 import os
 import pathlib
-import select
-import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 import urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from chrome_harness import CHROME, Chrome, Page, untried_on_windows  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 APP = ROOT / "skills" / "dnd" / "display" / "dnd-display-app.py"
@@ -38,25 +38,11 @@ PHONE = {"width": 390, "height": 844, "mobile": True}
 DESKTOP = {"width": 1440, "height": 900, "mobile": False}
 
 
-def _find_chrome() -> str | None:
-    env = os.environ.get("CHROME_BIN", "").strip()
-    if env:
-        return env if os.path.exists(env) else None
-    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"):
-        found = shutil.which(name)
-        if found:
-            return found
-    mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    return mac if os.path.exists(mac) else None
-
-
 try:
     import flask  # noqa: F401  (the app needs it; CI installs it)
     HAVE_FLASK = True
 except ImportError:
     HAVE_FLASK = False
-
-CHROME = None if os.name == "nt" else _find_chrome()
 
 #: Runs the display app on a free loopback port and prints the port. Later
 #: output goes nowhere, so a chatty app can't fill the pipe and stall.
@@ -104,119 +90,6 @@ class _App:
             self.proc.stdout.close()
 
 
-class _Chrome:
-    """Headless Chrome over --remote-debugging-pipe (fd 3 in, fd 4 out)."""
-
-    def __init__(self, binary: str, profile: str):
-        to_r, self._to = os.pipe()
-        self._from, from_w = os.pipe()
-        flags = ["--headless=new", "--remote-debugging-pipe", f"--user-data-dir={profile}",
-                 "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-                 "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-                 "--disable-backgrounding-occluded-windows", "--mute-audio", "--hide-scrollbars",
-                 # No OS keychain: a fresh profile would otherwise wait on it.
-                 "--use-mock-keychain", "--password-store=basic",
-                 "about:blank"]
-        if sys.platform.startswith("linux"):
-            flags.insert(0, "--no-sandbox")   # CI runners often lack the user namespaces it needs
-        # The shell moves our pipe ends onto the fd numbers Chrome expects.
-        self.proc = subprocess.Popen(
-            ["/bin/sh", "-c", f'exec "$0" "$@" 3<&{to_r} 4>&{from_w}', binary, *flags],
-            pass_fds=(to_r, from_w), stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        os.close(to_r)
-        os.close(from_w)
-        self._buf = b""
-        self._id = 0
-
-    def send(self, method: str, params: dict | None = None, session: str | None = None,
-             timeout: float = 20) -> dict:
-        self._id += 1
-        msg = {"id": self._id, "method": method, "params": params or {}}
-        if session:
-            msg["sessionId"] = session
-        os.write(self._to, json.dumps(msg).encode("utf-8") + b"\0")
-        end = time.monotonic() + timeout
-        while True:
-            while b"\0" in self._buf:
-                raw, self._buf = self._buf.split(b"\0", 1)
-                reply = json.loads(raw.decode("utf-8"))
-                if reply.get("id") == self._id:
-                    if "error" in reply:
-                        raise RuntimeError(f"{method}: {reply['error']}")
-                    return reply.get("result", {})
-            left = end - time.monotonic()
-            if left <= 0:
-                raise TimeoutError(method)
-            ready, _, _ = select.select([self._from], [], [], left)
-            if ready:
-                chunk = os.read(self._from, 1 << 16)
-                if not chunk:
-                    raise RuntimeError("Chrome closed the DevTools pipe")
-                self._buf += chunk
-
-    def close(self) -> None:
-        try:
-            self.send("Browser.close", timeout=5)
-        except Exception:
-            pass
-        try:
-            self.proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-            self.proc.wait(timeout=10)
-        os.close(self._to)
-        os.close(self._from)
-
-
-class _Page:
-    """One browser tab with a fixed viewport, attached for evaluation.
-
-    The page starts with an empty localStorage, as in a fresh browser, so no
-    setting saved by an earlier test carries over (the tabs share a profile).
-    `storage` is put there before the page's own scripts run, the way a
-    returning browser has its saved skin and theme."""
-
-    def __init__(self, chrome: _Chrome, url: str, view: dict, storage: dict | None = None):
-        self.chrome = chrome
-        self.target = chrome.send("Target.createTarget", {"url": "about:blank"})["targetId"]
-        self.session = chrome.send("Target.attachToTarget",
-                                   {"targetId": self.target, "flatten": True})["sessionId"]
-        chrome.send("Emulation.setDeviceMetricsOverride",
-                    {"width": view["width"], "height": view["height"],
-                     "deviceScaleFactor": 1, "mobile": view["mobile"]}, self.session)
-        chrome.send("Page.enable", {}, self.session)
-        chrome.send("Page.addScriptToEvaluateOnNewDocument", {"source": "localStorage.clear();" + "".join(
-            f"localStorage.setItem({json.dumps(k)}, {json.dumps(v)});" for k, v in (storage or {}).items())},
-            self.session)
-        chrome.send("Page.navigate", {"url": url}, self.session)
-        # Live narration only types once the page holds an open stream.
-        self.wait("typeof evtSource !== 'undefined' && !!evtSource && evtSource.readyState === 1")
-
-    def js(self, expr: str):
-        res = self.chrome.send("Runtime.evaluate", {"expression": expr, "returnByValue": True,
-                                                    "awaitPromise": True}, self.session)
-        if "exceptionDetails" in res:
-            raise AssertionError(f"page error: {res['exceptionDetails']}")
-        return res["result"].get("value")
-
-    def wait(self, expr: str, timeout: float = 20):
-        end = time.monotonic() + timeout
-        while True:
-            try:
-                value = self.js(expr)
-            except AssertionError:
-                value = None
-            if value:
-                return value
-            if time.monotonic() > end:
-                raise AssertionError(f"timed out waiting for: {expr}")
-            time.sleep(0.1)
-
-    def close(self) -> None:
-        self.chrome.send("Target.closeTarget", {"targetId": self.target})
-
-
 #: Layout boxes of the elements the tests look at, in viewport pixels.
 _BOXES = r"""(() => {
   const box = el => { if (!el) return null; const b = el.getBoundingClientRect();
@@ -229,7 +102,8 @@ _BOXES = r"""(() => {
 })()"""
 
 
-@unittest.skipUnless(CHROME and HAVE_FLASK, "needs Chrome (set CHROME_BIN) and flask, not on Windows")
+@unittest.skipUnless(CHROME and HAVE_FLASK, "needs Chrome (set CHROME_BIN) and flask")
+@untried_on_windows
 class PhoneStoryFeedTest(unittest.TestCase):
 
     @classmethod
@@ -237,20 +111,11 @@ class PhoneStoryFeedTest(unittest.TestCase):
         cls._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.app = _App(cls._tmp.name)
         try:
-            cls.chrome = _Chrome(CHROME, os.path.join(cls._tmp.name, "profile"))
-            # A browser that starts but can't render (no usable sandbox, no GPU
-            # fallback) dies on its first page: try one before the tests.
-            target = cls.chrome.send("Target.createTarget", {"url": "about:blank"}, timeout=60)["targetId"]
-            session = cls.chrome.send("Target.attachToTarget",
-                                      {"targetId": target, "flatten": True})["sessionId"]
-            cls.chrome.send("Runtime.evaluate", {"expression": "1"}, session)
-            cls.chrome.send("Target.closeTarget", {"targetId": target})
-        except Exception as e:
-            if getattr(cls, "chrome", None):
-                cls.chrome.close()
+            cls.chrome = Chrome()
+        except BaseException:
             cls.app.close()
             cls._tmp.cleanup()
-            raise unittest.SkipTest(f"Chrome at {CHROME} did not start: {e}")
+            raise
 
     @classmethod
     def tearDownClass(cls):
@@ -261,23 +126,35 @@ class PhoneStoryFeedTest(unittest.TestCase):
     def setUp(self):
         self.app.post("/clear", {})
 
-    def visit(self, query: str, view: dict, storage: dict | None = None) -> _Page:
-        page = _Page(self.chrome, self.app.base + "/" + query, view, storage)
+    def visit(self, query: str, view: dict, storage: dict | None = None) -> Page:
+        """Open the display in a new tab with a fixed viewport.
+
+        The tab starts with an empty localStorage, as in a fresh browser, so
+        no setting saved by an earlier test carries over (the tabs share a
+        profile). `storage` is put there before the page's own scripts run,
+        the way a returning browser has its saved skin and theme."""
+        page = self.chrome.new_page()
         self.addCleanup(page.close)
+        page.viewport(view["width"], view["height"], mobile=view["mobile"])
+        page.before_each_load("localStorage.clear();" + "".join(
+            f"localStorage.setItem({json.dumps(k)}, {json.dumps(v)});" for k, v in (storage or {}).items()))
+        page.navigate(self.app.base + "/" + query)
+        # Live narration only types once the page holds an open stream.
+        page.wait_for("typeof evtSource !== 'undefined' && !!evtSource && evtSource.readyState === 1")
         return page
 
-    def scroll_back(self, page: _Page, top: int) -> None:
+    def scroll_back(self, page: Page, top: int) -> None:
         """Scroll the feed back the way a reader does, once the page has
         settled at the newest line (a late scroll to the bottom would undo it)."""
-        page.wait(_AFTER_FRAME % ("document.fonts.status === 'loaded' && " + _AT_NEWEST))
+        page.wait_for(_AFTER_FRAME % ("document.fonts.status === 'loaded' && " + _AT_NEWEST))
         page.js("document.getElementById('text-scroll').scrollTop = %d; true" % top)
-        page.wait(_AFTER_FRAME % ("document.getElementById('text-scroll').scrollTop === %d" % top))
+        page.wait_for(_AFTER_FRAME % ("document.getElementById('text-scroll').scrollTop === %d" % top))
 
-    def narrate(self, page: _Page, text: str) -> None:
+    def narrate(self, page: Page, text: str) -> None:
         """Send narration and wait until the page has typed all of it."""
         self.app.post("/chunk", {"text": text})
-        page.wait("document.getElementById('text-content').textContent.includes(%s)"
-                  % json.dumps(text.strip().split("\n")[-1]), timeout=60)
+        page.wait_for("document.getElementById('text-content').textContent.includes(%s)"
+                      % json.dumps(text.strip().split("\n")[-1]), timeout=60)
 
     def test_narration_shows_on_the_move_tab_above_the_input(self):
         page = self.visit("?char=Tester", PHONE)
@@ -297,12 +174,12 @@ class PhoneStoryFeedTest(unittest.TestCase):
         # Enough history to scroll; sent before the page opens, so it replays at once.
         self.app.post("/chunk", {"text": "\n\n".join(_PARAGRAPHS)})
         page = self.visit("?char=Tester", PHONE)
-        page.wait("document.querySelectorAll('#text-content .dm-block').length > 0")
+        page.wait_for("document.querySelectorAll('#text-content .dm-block').length > 0")
         page.js(_TAB % "character")
         line = "A bell rings once across the water."
         self.narrate(page, line)            # arrives while the player reads the Sheet
         page.js(_TAB % "move")
-        b = page.wait(_AFTER_FRAME % _BOXES)
+        b = page.wait_for(_AFTER_FRAME % _BOXES)
         f = page.js(_FEED_SCROLL)
         self.assertGreater(f["scrollHeight"], f["clientHeight"] * 2, "the feed should have history to scroll")
         self.assertIn(line, b["lastText"])
@@ -313,11 +190,11 @@ class PhoneStoryFeedTest(unittest.TestCase):
     def test_a_reader_who_scrolled_back_keeps_their_place(self):
         self.app.post("/chunk", {"text": "\n\n".join(_PARAGRAPHS)})
         page = self.visit("?char=Tester", PHONE)
-        page.wait("document.querySelectorAll('#text-content .dm-block').length > 0")
+        page.wait_for("document.querySelectorAll('#text-content .dm-block').length > 0")
         self.scroll_back(page, 300)   # re-reading
         page.js(_TAB % "character")
         page.js(_TAB % "move")
-        f = page.wait(_AFTER_FRAME % _FEED_SCROLL)
+        f = page.wait_for(_AFTER_FRAME % _FEED_SCROLL)
         self.assertEqual(f["scrollTop"], 300, "the feed lost the reader's place")
 
     def test_the_newest_line_stays_in_view_when_the_feed_gets_shorter(self):
@@ -325,14 +202,12 @@ class PhoneStoryFeedTest(unittest.TestCase):
         # keyboard, a rotated phone) while the player reads at the bottom.
         self.app.post("/chunk", {"text": "\n\n".join(_PARAGRAPHS)})
         page = self.visit("?char=Tester", PHONE)
-        page.wait("document.querySelectorAll('#text-content .dm-block').length > 0")
-        page.wait(_AFTER_FRAME % _AT_NEWEST)
+        page.wait_for("document.querySelectorAll('#text-content .dm-block').length > 0")
+        page.wait_for(_AFTER_FRAME % _AT_NEWEST)
         before = page.js(_FEED_SCROLL)
-        self.chrome.send("Emulation.setDeviceMetricsOverride",
-                         {"width": PHONE["width"], "height": 520, "deviceScaleFactor": 1, "mobile": True},
-                         page.session)
-        page.wait(_AFTER_FRAME % "document.getElementById('text-scroll').clientHeight < %d" % before["clientHeight"])
-        self.assertTrue(page.wait(_AFTER_FRAME % _AT_NEWEST, timeout=3), "the newest line slid out of view")
+        page.viewport(PHONE["width"], 520, mobile=True)
+        page.wait_for(_AFTER_FRAME % "document.getElementById('text-scroll').clientHeight < %d" % before["clientHeight"])
+        self.assertTrue(page.wait_for(_AFTER_FRAME % _AT_NEWEST, timeout=3), "the newest line slid out of view")
 
     def test_the_feed_follows_again_once_it_reopens_at_the_newest_line(self):
         # A reader scrolled back, then the DM cleared the screen while the
@@ -340,38 +215,38 @@ class PhoneStoryFeedTest(unittest.TestCase):
         # and keeps it in view when the action box grows.
         self.app.post("/chunk", {"text": "\n\n".join(_PARAGRAPHS)})
         page = self.visit("?char=Tester", PHONE)
-        page.wait("document.querySelectorAll('#text-content .dm-block').length > 0")
+        page.wait_for("document.querySelectorAll('#text-content .dm-block').length > 0")
         self.scroll_back(page, 0)
         page.js(_TAB % "roll")
         self.app.post("/clear", {})
-        page.wait("!document.querySelector('#text-content .dm-block')")
+        page.wait_for("!document.querySelector('#text-content .dm-block')")
         for _ in range(3):
             self.app.post("/chunk", {"text": " ".join(_PARAGRAPHS[:3]), "npc": "Ferryman"})
-        page.wait("document.querySelectorAll('#text-content .npc-block').length === 3")
+        page.wait_for("document.querySelectorAll('#text-content .npc-block').length === 3")
         page.js(_TAB % "move")
-        page.wait(_AFTER_FRAME % _AT_NEWEST)
+        page.wait_for(_AFTER_FRAME % _AT_NEWEST)
         page.js(_TYPE_MOVE % json.dumps(_LONG_MOVE))
-        self.assertTrue(page.wait(_AFTER_FRAME % _AT_NEWEST, timeout=3), "the newest line slid under the action box")
+        self.assertTrue(page.wait_for(_AFTER_FRAME % _AT_NEWEST, timeout=3), "the newest line slid under the action box")
 
     def test_a_tab_switch_as_a_new_block_scrolls_in_keeps_the_feed_at_the_newest_line(self):
         # A dice request opens the Roll tab on its own, often just as a new
         # block lands and the feed moves down to it.
         self.app.post("/chunk", {"text": "\n\n".join(_PARAGRAPHS)})
         page = self.visit("?char=Tester", PHONE)
-        page.wait("document.querySelectorAll('#text-content .dm-block').length > 0")
-        page.wait(_AFTER_FRAME % _AT_NEWEST)
+        page.wait_for("document.querySelectorAll('#text-content .dm-block').length > 0")
+        page.wait_for(_AFTER_FRAME % _AT_NEWEST)
         page.js(_ROLL_ON_NEXT_SCROLL)
         self.app.post("/chunk", {"text": " ".join(["Steady now, the far bank is close and the eddies "
                                                    "here will spin us if you lean."] * 6), "npc": "Ferryman"})
-        page.wait("window.__switched === true")
+        page.wait_for("window.__switched === true")
         page.js(_TAB % "move")
-        self.assertTrue(page.wait(_AFTER_FRAME % _AT_NEWEST, timeout=3), "the feed reopened above the newest line")
+        self.assertTrue(page.wait_for(_AFTER_FRAME % _AT_NEWEST, timeout=3), "the feed reopened above the newest line")
 
     def test_the_action_box_grows_with_a_long_move(self):
         page = self.visit("?char=Tester", PHONE)
         empty = page.js(_BOXES)["input"]["height"]
         page.js(_TYPE_MOVE % json.dumps(_LONG_MOVE))
-        b = page.wait(_AFTER_FRAME % _BOXES)
+        b = page.wait_for(_AFTER_FRAME % _BOXES)
         self.assertGreater(b["input"]["height"], empty + 30, "the action box did not grow with the move")
         self.assertLessEqual(b["input"]["height"], 0.3 * PHONE["height"] + 1, "the action box took the story's room")
         self.assertLessEqual(b["feed"]["bottom"], b["input"]["top"] + 1)
@@ -406,7 +281,7 @@ class PhoneStoryFeedTest(unittest.TestCase):
                 "while the river slaps hard against the hull of the boat.")
         self.app.post("/chunk", {"text": line})
         self.app.post("/chunk", {"text": "Mind the rope.", "npc": "Ferryman"})
-        page.wait("!!document.querySelector('#text-content .npc-block')", timeout=60)
+        page.wait_for("!!document.querySelector('#text-content .npc-block')", timeout=60)
         # The waiting line's valve snaps the rest of the narration onto the
         # screen (instantFlush) when it gives up, after the default wait
         # scaled by the slower typing: 16 s on the phone. A runner too busy to
@@ -426,10 +301,10 @@ class PhoneStoryFeedTest(unittest.TestCase):
     def test_the_new_text_pill_sits_above_the_input_on_move_only(self):
         self.app.post("/chunk", {"text": "\n\n".join(_PARAGRAPHS)})
         page = self.visit("?char=Tester", PHONE)
-        page.wait("document.querySelectorAll('#text-content .dm-block').length > 0")
+        page.wait_for("document.querySelectorAll('#text-content .dm-block').length > 0")
         self.scroll_back(page, 0)     # reading back
         self.narrate(page, "Hooves on the bridge, coming fast.")
-        pill = page.wait(_PILL)
+        pill = page.wait_for(_PILL)
         b = page.js(_BOXES)
         self.assertLessEqual(pill["bottom"], b["input"]["top"], "the pill covers the action box")
         self.assertGreaterEqual(pill["top"], b["feed"]["top"])
@@ -442,9 +317,9 @@ class PhoneStoryFeedTest(unittest.TestCase):
         self.assertEqual(page.js(_SHOWN % '["new-content-pill"]'), {"new-content-pill": False},
                          "the pill floats over the Roll tab")
         page.js(_TAB % "move")
-        page.wait(_PILL)                    # still unread, so still offered
+        page.wait_for(_PILL)                    # still unread, so still offered
         page.js("document.getElementById('new-content-pill').click(); true")
-        page.wait(_AFTER_FRAME % _AT_NEWEST, timeout=3)
+        page.wait_for(_AFTER_FRAME % _AT_NEWEST, timeout=3)
 
     def test_the_story_is_readable_in_every_skin_and_theme(self):
         self.app.post("/chunk", {"text": "Snow settles on the shrine steps."})
@@ -456,7 +331,7 @@ class PhoneStoryFeedTest(unittest.TestCase):
             for theme in ("dark", "light"):
                 with self.subTest(skin=skin, theme=theme):
                     page = self.visit("?char=Tester", PHONE, {"dnd-skin": skin, "dnd-theme": theme})
-                    page.wait("!!document.querySelector('#text-content .player-block p')")
+                    page.wait_for("!!document.querySelector('#text-content .player-block p')")
                     self.assertEqual(page.js(_SHOWN % '["text-scroll"]'), {"text-scroll": True})
                     ratios = {k: round(page.js(_CONTRAST % json.dumps(sel)), 2) for k, sel in kinds.items()}
                     self.assertGreaterEqual(min(ratios.values()), 4.5, f"contrast (x:1) {ratios}")

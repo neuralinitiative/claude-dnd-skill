@@ -17,212 +17,18 @@ so the page is rendered by the real app in headless Chrome, fed the way a
 table feeds it (`/stats` and `/chunk`), and measured.
 
 Skips cleanly when no Chrome or Chromium is installed. Set CHROME_BIN to point
-at a browser binary the search below does not find.
+at a browser binary tests/chrome_harness.py does not find.
 """
 from __future__ import annotations
 
-import base64
-import importlib.util
 import json
-import os
-import pathlib
-import shutil
-import socket
-import struct
-import subprocess
 import sys
 import tempfile
-import threading
-import time
 import unittest
+from pathlib import Path
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-DISPLAY = ROOT / "skills" / "dnd" / "display"
-
-
-def _find_chrome() -> "str | None":
-    env = os.environ.get("CHROME_BIN", "").strip()
-    if env and os.path.exists(env):
-        return env
-    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"):
-        found = shutil.which(name)
-        if found:
-            return found
-    candidates = [
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    ]
-    for var in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
-        base = os.environ.get(var)
-        if base:
-            candidates.append(os.path.join(base, "Google", "Chrome", "Application", "chrome.exe"))
-    for path in candidates:
-        if os.path.exists(path):
-            return path
-    return None
-
-
-CHROME = _find_chrome()
-
-
-# ── A minimal DevTools client: one WebSocket, stdlib only ────────────────────
-
-class _WebSocket:
-    """Just enough RFC 6455 for the DevTools protocol: masked text frames out,
-    unmasked (possibly fragmented) frames in."""
-
-    def __init__(self, port: int, path: str) -> None:
-        self.sock = socket.create_connection(("127.0.0.1", port), timeout=60)
-        key = base64.b64encode(os.urandom(16)).decode("ascii")
-        self.sock.sendall((
-            f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
-            "Upgrade: websocket\r\nConnection: Upgrade\r\n"
-            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
-        ).encode("ascii"))
-        buf = b""
-        while b"\r\n\r\n" not in buf:
-            chunk = self.sock.recv(4096)
-            if not chunk:
-                raise OSError("DevTools closed the connection during the handshake")
-            buf += chunk
-        head, self.buf = buf.split(b"\r\n\r\n", 1)
-        if b" 101 " not in head.split(b"\r\n", 1)[0]:
-            raise OSError("DevTools refused the WebSocket: " + head.decode("latin-1"))
-
-    def _read(self, n: int) -> bytes:
-        parts = [self.buf]
-        have = len(self.buf)
-        while have < n:
-            chunk = self.sock.recv(1 << 20)
-            if not chunk:
-                raise OSError("DevTools connection closed")
-            parts.append(chunk)
-            have += len(chunk)
-        data = b"".join(parts)
-        self.buf = data[n:]
-        return data[:n]
-
-    def send(self, text: str) -> None:
-        data = text.encode("utf-8")
-        n = len(data)
-        if n < 126:
-            head = struct.pack(">BB", 0x81, 0x80 | n)
-        elif n < 65536:
-            head = struct.pack(">BBH", 0x81, 0x80 | 126, n)
-        else:
-            head = struct.pack(">BBQ", 0x81, 0x80 | 127, n)
-        mask = os.urandom(4)
-        key = int.from_bytes((mask * (n // 4 + 1))[:n], "big")
-        body = (int.from_bytes(data, "big") ^ key).to_bytes(n, "big") if n else b""
-        self.sock.sendall(head + mask + body)
-
-    def recv(self) -> str:
-        message = b""
-        while True:
-            b0, b1 = self._read(2)
-            n = b1 & 0x7F
-            if n == 126:
-                n = struct.unpack(">H", self._read(2))[0]
-            elif n == 127:
-                n = struct.unpack(">Q", self._read(8))[0]
-            if b1 & 0x80:
-                self._read(4)          # servers don't mask; skip a key if one is sent
-            payload = self._read(n)
-            opcode = b0 & 0x0F
-            if opcode == 0x8:
-                raise OSError("DevTools closed the WebSocket")
-            if opcode in (0x9, 0xA):   # ping / pong: control frames, not data
-                continue
-            message += payload
-            if b0 & 0x80:
-                return message.decode("utf-8")
-
-    def close(self) -> None:
-        try:
-            self.sock.close()
-        except OSError:
-            pass
-
-
-class _Chrome:
-    """Headless Chrome with one page, driven over DevTools."""
-
-    def __init__(self, binary: str) -> None:
-        self.profile = tempfile.mkdtemp(prefix="dnd-layout-chrome-")
-        args = [binary, "--headless=new", "--remote-debugging-port=0",
-                f"--user-data-dir={self.profile}", "--no-first-run",
-                "--no-default-browser-check", "--disable-gpu", "--hide-scrollbars",
-                "--mute-audio", "--disable-extensions", "--disable-background-networking",
-                "--disable-component-update", "--disable-sync",
-                "--use-mock-keychain", "--password-store=basic", "about:blank"]
-        # --use-mock-keychain: on macOS a fresh profile can otherwise stall on
-        # keychain access before the first request goes out.
-        if sys.platform.startswith("linux"):
-            args.insert(1, "--no-sandbox")   # CI containers often lack the namespaces it needs
-        self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        port_file = os.path.join(self.profile, "DevToolsActivePort")
-        deadline = time.time() + 30
-        lines: list = []
-        while time.time() < deadline:
-            if os.path.exists(port_file):
-                with open(port_file, encoding="utf-8") as f:
-                    lines = f.read().split()
-                if len(lines) >= 2:
-                    break
-            if self.proc.poll() is not None:
-                break
-            time.sleep(0.05)
-        if len(lines) < 2:
-            self.close()
-            raise unittest.SkipTest("headless Chrome did not start")
-        self.ws = _WebSocket(int(lines[0]), lines[1])
-        self._id = 0
-        target = self.call("Target.createTarget", url="about:blank")["targetId"]
-        self.session = self.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
-        self.page("Page.enable")
-        self.page("Network.enable")
-        # Hermetic: no web fonts, so the result does not depend on the network.
-        self.page("Network.setBlockedURLs", urls=["*fonts.googleapis.com*", "*fonts.gstatic.com*"])
-
-    def call(self, method: str, _session: "str | None" = None, **params):
-        self._id += 1
-        msg_id = self._id
-        msg = {"id": msg_id, "method": method, "params": params}
-        if _session:
-            msg["sessionId"] = _session
-        self.ws.send(json.dumps(msg))
-        while True:
-            reply = json.loads(self.ws.recv())
-            if reply.get("id") == msg_id:
-                if "error" in reply:
-                    raise RuntimeError(f"{method}: {reply['error']}")
-                return reply.get("result", {})
-
-    def page(self, method: str, **params):
-        return self.call(method, _session=self.session, **params)
-
-    def eval(self, expression: str):
-        res = self.page("Runtime.evaluate", expression=expression,
-                        awaitPromise=True, returnByValue=True)
-        if "exceptionDetails" in res:
-            raise RuntimeError(json.dumps(res["exceptionDetails"])[:2000])
-        return res["result"].get("value")
-
-    def close(self) -> None:
-        try:
-            if getattr(self, "ws", None):
-                try:
-                    self.call("Browser.close")
-                except (OSError, RuntimeError):
-                    pass
-                self.ws.close()
-        finally:
-            try:
-                self.proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait(timeout=10)
-            shutil.rmtree(self.profile, ignore_errors=True)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from chrome_harness import CHROME, WEB_FONTS, AppServer, Chrome, load_display_app  # noqa: E402
 
 
 # ── The app, fed like a table feeds it ───────────────────────────────────────
@@ -269,48 +75,28 @@ NARRATION = [
 LAST_WORDS = "in a while."
 
 
-def _load_app():
-    spec = importlib.util.spec_from_file_location(
-        "_desktop_layout_app_under_test", DISPLAY / "dnd-display-app.py")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["_desktop_layout_app_under_test"] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
 class _App:
-    """The real display app on a free port, with its files in a temp dir so a
-    test run never writes to a real table's runtime or campaign."""
+    """The real display app on a free port, with its runtime files in a temp
+    dir so a test run never writes to a real table's runtime or campaign: no
+    .campaign there, so no campaign's session tail is written either."""
 
     def __init__(self) -> None:
-        from werkzeug.serving import make_server
-        self.tmp = tempfile.mkdtemp(prefix="dnd-layout-app-")
-        m = _load_app()
-        # Every runtime file (the log, stats, the page's own on-load POSTs such
-        # as /narration-pref) goes to the temp dir. No .campaign there, so no
-        # campaign's session tail is written either.
-        rt_dir = os.path.dirname(m.rt("x"))
-        for name, val in list(vars(m).items()):
-            if isinstance(val, str) and os.path.dirname(val) == rt_dir:
-                setattr(m, name, os.path.join(self.tmp, os.path.basename(val)))
-        m.rt = lambda name: os.path.join(self.tmp, name)
-        # Start from an empty table, whatever the real runtime held at import.
-        for state in ("_text_log", "_tail_buffer", "_current_stats", "_input_queue", "_staged"):
-            if hasattr(getattr(m, state, None), "clear"):
-                getattr(m, state).clear()
-        self.m = m
-        client = m.app.test_client()
-        assert client.post("/stats", json={"replace_players": True, "players": PARTY,
-                                           "world_time": WORLD_TIME}).status_code == 204
-        for para in NARRATION:
-            assert client.post("/chunk", json={"text": para}).status_code == 204
-        self.srv = make_server("127.0.0.1", 0, m.app, threaded=True)
-        self.port = self.srv.server_port
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self._tmp = tempfile.TemporaryDirectory()
+        try:
+            self.m = load_display_app(self._tmp.name)
+            client = self.m.app.test_client()
+            assert client.post("/stats", json={"replace_players": True, "players": PARTY,
+                                               "world_time": WORLD_TIME}).status_code == 204
+            for para in NARRATION:
+                assert client.post("/chunk", json={"text": para}).status_code == 204
+            self.server = AppServer(self.m.app)
+        except BaseException:
+            self._tmp.cleanup()
+            raise
 
     def close(self) -> None:
-        self.srv.shutdown()
-        shutil.rmtree(self.tmp, ignore_errors=True)
+        self.server.close()
+        self._tmp.cleanup()
 
 
 #: Waits until the stream has delivered the party, the clock and the
@@ -389,16 +175,15 @@ class _BrowserTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        try:
-            import werkzeug  # noqa: F401  (ships with flask)
-        except ImportError:
-            raise unittest.SkipTest("flask is not installed")
         cls.app = _App()
         try:
-            cls.chrome = _Chrome(CHROME)
+            cls.chrome = Chrome()
         except BaseException:
             cls.app.close()
             raise
+        cls.page = cls.chrome.page
+        # Hermetic: no web fonts, so the result does not depend on the network.
+        cls.page.block_urls(WEB_FONTS)
         cls._cache: dict = {}
 
     @classmethod
@@ -418,40 +203,27 @@ class _BrowserTest(unittest.TestCase):
         key = (width, height, skin, theme, query, mobile, tuple(click), text_scale)
         if key in self._cache and not fresh:
             return self._cache[key]
-        c = self.chrome
-        base = f"http://127.0.0.1:{self.app.port}"
-        c.page("Emulation.setDeviceMetricsOverride", width=width, height=height,
-               deviceScaleFactor=1, mobile=mobile)
-        c.page("Page.navigate", url=base + "/ping")
-        self._wait_for(lambda: c.eval("location.pathname") == "/ping")
-        c.eval("localStorage.clear(); localStorage.setItem('dnd-skin', %s); "
-               "localStorage.setItem('dnd-theme', %s); localStorage.setItem('dnd-text-scale', %s)"
-               % (json.dumps(skin), json.dumps(theme), json.dumps(str(text_scale))))
-        c.page("Page.navigate", url=base + "/" + query)
-        self._wait_for(lambda: c.eval("location.pathname === '/' && document.readyState") == "complete")
-        self.assertTrue(c.eval(_READY_JS.replace("LAST_WORDS", json.dumps(LAST_WORDS))),
+        c = self.page
+        base = self.app.server.base
+        c.viewport(width, height, mobile=mobile)
+        c.navigate(base + "/ping")
+        c.wait_for("location.pathname === '/ping'")
+        c.js("localStorage.clear(); localStorage.setItem('dnd-skin', %s); "
+             "localStorage.setItem('dnd-theme', %s); localStorage.setItem('dnd-text-scale', %s)"
+             % (json.dumps(skin), json.dumps(theme), json.dumps(str(text_scale))))
+        c.navigate(base + "/" + query)
+        c.wait_for("location.pathname === '/' && document.readyState === 'complete'")
+        self.assertTrue(c.js(_READY_JS.replace("LAST_WORDS", json.dumps(LAST_WORDS))),
                         "the stream never delivered the party and narration")
         for element_id in click:
-            c.eval("document.getElementById(%s).click()" % json.dumps(element_id))
-            c.eval("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))")
+            c.js("document.getElementById(%s).click()" % json.dumps(element_id))
+            c.js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))")
         # Read at the live edge, as the page scrolls for new narration.
-        c.eval("(() => { const ts = document.getElementById('text-scroll'); if (!ts) return;"
-               " ts.style.scrollBehavior = 'auto'; ts.scrollTop = ts.scrollHeight; })()")
-        probe = c.eval(_PROBE_JS)
+        c.js("(() => { const ts = document.getElementById('text-scroll'); if (!ts) return;"
+             " ts.style.scrollBehavior = 'auto'; ts.scrollTop = ts.scrollHeight; })()")
+        probe = c.js(_PROBE_JS)
         self._cache[key] = probe
         return probe
-
-    @staticmethod
-    def _wait_for(cond, timeout: float = 20.0) -> None:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            try:
-                if cond():
-                    return
-            except RuntimeError:
-                pass   # the old document went away mid-evaluation
-            time.sleep(0.05)
-        raise AssertionError("page did not load")
 
 
 def _chars_per_line(probe: dict) -> float:
@@ -652,21 +424,21 @@ class DesktopLayoutTests(_BrowserTest):
         """With the theme on Auto, the OS turning light gives the box its
         parchment margins, which the sidebar width makes room for. The layout
         must follow without a reload."""
-        c = self.chrome
-        scheme = lambda value: c.page("Emulation.setEmulatedMedia", features=[
+        c = self.page
+        scheme = lambda value: c.send("Emulation.setEmulatedMedia", features=[
             {"name": "prefers-color-scheme", "value": value}])
         try:
             scheme("dark")
             self.view(1200, 800, theme="auto", fresh=True)   # a width where the sidebar is not at its limits
             scheme("light")
-            c.eval("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100))))")
-            live = c.eval(_PROBE_JS)
+            c.js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100))))")
+            live = c.js(_PROBE_JS)
             fresh = self.view(1200, 800, theme="auto", fresh=True)
             for key in ("textContent", "sidebar", "textScroll"):
                 for edge in ("l", "r"):
                     self.assertAlmostEqual(live[key][edge], fresh[key][edge], delta=2, msg=f"{key}.{edge}")
         finally:
-            c.page("Emulation.setEmulatedMedia", features=[])
+            c.send("Emulation.setEmulatedMedia", features=[])
             self._cache.pop((1200, 800, "vellum", "auto", "", False, (), 1.0), None)
 
     def test_the_phone_view_is_unchanged(self):
@@ -676,12 +448,12 @@ class DesktopLayoutTests(_BrowserTest):
             for skin in self.view(1440, 900)["skins"]:
                 with self.subTest(query=query, skin=skin):
                     self.view(390, 844, skin, query=query, mobile=True, fresh=True)
-                    with_layout = self.chrome.eval(_FINGERPRINT_JS)
-                    without = self.chrome.eval(_WITHOUT_LAYOUT_JS.replace(
+                    with_layout = self.page.js(_FINGERPRINT_JS)
+                    without = self.page.js(_WITHOUT_LAYOUT_JS.replace(
                         "FINGERPRINT", _FINGERPRINT_JS.strip()))
                     self.assertTrue(with_layout)
                     self.assertEqual(with_layout, without)
-                    shown = self.chrome.eval("document.body.innerText").lower()
+                    shown = self.page.js("document.body.innerText").lower()
                     self.assertNotIn(WORLD_TIME["time"], shown)
 
     def test_the_light_page_reads_at_the_same_measure(self):
@@ -697,17 +469,17 @@ class DesktopLayoutTests(_BrowserTest):
         layout works without it, as every other test shows, and keeps the
         narration clear of it when a page has one."""
         self.view(1440, 900, fresh=True)
-        c = self.chrome
-        c.eval("""(() => {
+        c = self.page
+        c.js("""(() => {
             const b = document.createElement('button');
             b.id = 'journal-btn'; b.textContent = 'Journal';
             b.style.cssText = 'position:fixed; top:620px; right:32px; width:420px; height:40px; z-index:7';
             document.body.appendChild(b);
             dispatchEvent(new Event('resize'));
         })()""")
-        c.eval("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))")
-        tc = c.eval("(() => { const b = document.getElementById('text-content').getBoundingClientRect(); return b.right; })()")
-        jb = c.eval("document.getElementById('journal-btn').getBoundingClientRect().left")
+        c.js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))")
+        tc = c.js("(() => { const b = document.getElementById('text-content').getBoundingClientRect(); return b.right; })()")
+        jb = c.js("document.getElementById('journal-btn').getBoundingClientRect().left")
         self.assertLessEqual(tc, jb - 16)
 
 
@@ -752,7 +524,7 @@ class LiveTableTests(_BrowserTest):
             for skin in self.view(1440, 900)["skins"]:
                 with self.subTest(skin=skin):
                     p = self.view(1440, 900, skin, fresh=True)
-                    lines = self.chrome.eval("""(() => ['wc-date', 'wc-time'].map(id => {
+                    lines = self.page.js("""(() => ['wc-date', 'wc-time'].map(id => {
                         const el = document.getElementById(id);
                         return Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
                     }))()""")
@@ -794,9 +566,9 @@ class LiveTableTests(_BrowserTest):
                 self.view(1440, 900, skin, click=("speed-row", "speed-row"), fresh=True)
                 marker = f" ({n})"
                 self.assertEqual(client.post("/chunk", json={"text": LIVE_TEXT + marker}).status_code, 204)
-                self.assertTrue(self.chrome.eval(_LIVE_DONE_JS.replace(
+                self.assertTrue(self.page.js(_LIVE_DONE_JS.replace(
                     "LIVE_LAST", json.dumps(LIVE_LAST + marker))), "the live block never finished")
-                p = self.chrome.eval(r"""(() => {
+                p = self.page.js(r"""(() => {
                   const box = el => { const b = el.getBoundingClientRect(); return {t: b.top, b: b.bottom, l: b.left, r: b.right}; };
                   const blocks = document.querySelectorAll('#text-content .dm-block');
                   const block = blocks[blocks.length - 1];
