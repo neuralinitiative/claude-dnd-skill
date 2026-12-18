@@ -598,7 +598,7 @@ The browser caches each WAV after first fetch. SFX trigger naturally alongside t
 
 ![NPC dialogue block and character sidebar with faction panel](screenshots/screenshot-npc-dialogue.png)
 
-A fixed left sidebar shows live stats for all party members, updated automatically as play progresses.
+A fixed left sidebar shows live stats for all party members, updated automatically as play progresses. The character sheets are the record and the sidebar is a view of them: `scripts/sync_display.py --from-sheet` checks every card against `characters/*.md`, fills in what a card lacks and lists each value where card and sheet differ, so a missed update doesn't stick. It pushes none of those on its own, since either copy can be the stale one; `--take NAME:FIELD` pushes the sheet's value for the ones the DM names.
 
 ```bash
 # Push full stats on campaign load (clears stale characters from previous campaigns)
@@ -608,6 +608,7 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --replace-players --json '{
     "hp": {"current": 14, "max": 18}, "xp": {"current": 220, "next": 300},
     "ac": 17, "initiative": "+1", "speed": 30,
     "hit_dice": {"remaining": 2, "max": 2, "die": "d10"},
+    "coin": "15 gp", "resources": [{"name": "Action Surge", "used": 0, "max": 1}],
     "ability_scores": {
       "str": {"score": 16, "mod": "+3"}, "dex": {"score": 12, "mod": "+1"},
       "con": {"score": 15, "mod": "+2"}, "int": {"score": 10, "mod": "+0"},
@@ -621,6 +622,11 @@ python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --player Aldric --hp 10 18
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --player Aldric --xp 270 300
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --player Aldric --conditions-add "Poisoned"
 python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --player Aldric --slot-use 2
+
+# Check every card against its sheet (fills in what a card lacks, lists differences),
+# then push the sheet's value for the differences named
+python3 ${CLAUDE_SKILL_DIR}/scripts/sync_display.py --campaign my-campaign --from-sheet
+python3 ${CLAUDE_SKILL_DIR}/scripts/sync_display.py --campaign my-campaign --from-sheet --take "Aldric:hp"
 
 # Or bundle stat changes directly with a narration send (no separate push_stats.py call needed):
 python3 ${CLAUDE_SKILL_DIR}/display/send.py \
