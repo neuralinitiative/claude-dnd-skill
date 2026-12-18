@@ -180,8 +180,13 @@ class TtsRateLimitDocsTests(unittest.TestCase):
         # it, so that is the symptom most players see.
         self.assertIn("read in the browser's own voice", row)
 
-    def test_geminis_own_refusal_is_a_502(self):
-        self.assertIn("rate limit", self._row("TTS 502"))
+    def test_geminis_quota_is_a_429_told_apart_by_the_tooltip(self):
+        # Gemini's own 429 used to come back as a 502. It is a 429 now, and
+        # the tooltip says which of the two limits refused the clip.
+        row = self._row("TTS 429")
+        self.assertIn("Gemini quota used up", row)
+        self.assertIn("Over the display's limit of clips a minute", row)
+        self.assertNotIn("rate limit", self._row("TTS 502"))
 
 
 if __name__ == "__main__":

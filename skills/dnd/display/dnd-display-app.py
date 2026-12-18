@@ -2098,8 +2098,10 @@ def tts_synthesize():
     Body: {"text": str, "voice": str (optional)}
     Response: raw L16 PCM bytes, Content-Type: audio/L16;codec=pcm;rate=24000
     Failures: 503 (no key / module unavailable), 400 (bad input), 502 (upstream),
-    429 (over 60 clips a minute from one address, or 300 from loopback;
-    its own bucket)
+    429 (Gemini's quota, or over 60 clips a minute from one address, or 300
+    from loopback; its own bucket). X-TTS-Reason says which, for the page to
+    tell the player: "no key", "upstream", "quota" (with Retry-After when
+    Gemini says when) or "rate". Gemini failures are logged as `[tts] FAIL`.
     """
     if _tts is None:
         return "TTS module unavailable", 503
@@ -2108,7 +2110,7 @@ def tts_synthesize():
     ip = request.remote_addr or "?"
     limit = _TTS_RATE_MAX_LOCAL if ip in _LOCAL_IPS else _TTS_RATE_MAX
     if not _rate_ok(ip, _tts_rate_buckets, limit):
-        return "Rate limited", 429
+        return Response("Rate limited", status=429, headers={"X-TTS-Reason": "rate"})
     data = request.get_json(silent=True) or {}
     text = (data.get("text") or "").strip()
     voice = (data.get("voice") or _tts.DEFAULT_VOICE).strip()
@@ -2119,11 +2121,22 @@ def tts_synthesize():
     if voice not in _tts.VALID_VOICES:
         voice = _tts.DEFAULT_VOICE
     if _tts.key_source() == "unset":
-        return "TTS not configured (see docs/SKILL-tts.md)", 503
+        return Response("TTS not configured (see docs/SKILL-tts.md)", status=503,
+                        headers={"X-TTS-Reason": "no key"})
     try:
         pcm = _tts.synthesize_strict(text, voice)
     except _tts.TtsError as e:
-        return f"TTS upstream: {e}", 502
+        reason = "quota" if e.kind == "quota" else "upstream"
+        # The page tells the player the log says why, so say it here.
+        print(f"[tts] FAIL reason={reason} voice={voice} chars={len(text)}: {e}",
+              file=sys.stderr, flush=True)
+        if reason == "quota":
+            hdrs = {"X-TTS-Reason": "quota"}
+            if e.retry_after:
+                hdrs["Retry-After"] = str(e.retry_after)
+            return Response(f"TTS quota: {e}", status=429, headers=hdrs)
+        return Response(f"TTS upstream: {e}", status=502,
+                        headers={"X-TTS-Reason": "upstream"})
     return Response(
         pcm,
         mimetype="audio/L16;codec=pcm;rate=24000",

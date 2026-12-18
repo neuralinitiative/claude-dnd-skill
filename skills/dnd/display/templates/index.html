@@ -7267,13 +7267,69 @@ function _ttsExtractText(blockEl) {
   return (clone.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
 }
 
-async function _ttsPlayBlock(btn, blockEl) {
-  if (btn.classList.contains('tts-playing')) { _ttsStopActive(); return; }
+// A wait in seconds, rounded up to a unit a player reads at a glance.
+function _ttsWait(s) {
+  if (s < 90) return s + ' s';
+  if (s < 5400) return Math.ceil(s / 60) + ' min';
+  return Math.ceil(s / 3600) + ' h';
+}
+
+// Why the natural voice failed, in the player's words: the X-TTS-Reason
+// /tts answered with (and its Retry-After for a quota). '' when there was
+// no reason to name.
+function _ttsWhy(err) {
+  switch (err.ttsReason) {
+    case 'quota':
+      return 'Gemini quota used up' + (err.retryAfter ? ', try again in ' + _ttsWait(err.retryAfter) : '');
+    case 'rate': return "over the display's limit of clips a minute";
+    case 'no key': return 'no Gemini key set up';
+    case 'upstream': return "Gemini failed; the display's log says why";
+    case 'network': return 'no answer from the display';
+  }
+  return '';
+}
+
+// Say why the natural voice failed (and that the browser's voice reads
+// instead, when it does) rather than failing silently: on the button's
+// tooltip every time, in a toast at most every 20 s (Auto Narrate can fail
+// block after block). No key, with the browser voice reading, gets the
+// tooltip only: without a key that voice is the free path, not a failure to
+// warn about. Where no browser voice reads, it is toasted like the rest. A
+// failure with no reason to name keeps its raw detail (a status, a script
+// error) on the tooltip, for whoever hovers it, and out of the toast. The
+// typeof: tests run this section without the rest of the page.
+let _ttsFailNoteAt = 0;
+function _ttsNoteFailure(btn, err, quiet, browserReads) {
+  const why = _ttsWhy(err);
+  const then = browserReads ? ' Using the browser voice.' : '';
+  btn.title = 'Natural voice unavailable (' + (why || err.message || 'error') + ').' + then;
+  const now = Date.now();
+  if (quiet || (browserReads && err.ttsReason === 'no key') || now - _ttsFailNoteAt < 20000) return;
+  _ttsFailNoteAt = now;
+  const msg = 'Natural voice unavailable' + (why ? ' (' + why + ')' : '') + '.' + then;
+  if (typeof _showToast === 'function') _showToast(msg, 5000);
+}
+
+// The play button's label after a failure, where no browser voice reads
+// instead: 12 characters at most. Another backend can name its reasons here.
+function _ttsFailLabel(err) { return (err.message || 'ERR').slice(0, 12); }
+
+// A response header, or '' when there is none (a test's stand-in for fetch
+// may answer without headers; a real Response always has them).
+function _ttsHeader(resp, name) { return (resp.headers && resp.headers.get(name)) || ''; }
+
+// Resolves true once audio has started (the server's clip or the browser's
+// voice), false when nothing plays: stopped, nothing to read, another block
+// started while this one loaded, or a failure with no browser voice to read
+// instead. opts.quiet: no toast (for a caller that reports failures itself).
+async function _ttsPlayBlock(btn, blockEl, opts) {
+  const quiet = !!(opts && opts.quiet);
+  if (btn.classList.contains('tts-playing')) { _ttsStopActive(); return false; }
   _ttsStopActive();
   const text = _ttsExtractText(blockEl);
-  if (!text) { _ttsReadNext(); return; }   // nothing to read: a catch-up goes on
+  if (!text) { _ttsReadNext(); return false; }   // nothing to read: a catch-up goes on
 
-  if (!_ttsServerOk && _TTS_HAS_BROWSER) { _ttsBrowserSpeak(btn, text); return; }
+  if (!_ttsServerOk && _TTS_HAS_BROWSER) { _ttsBrowserSpeak(btn, text); return true; }
 
   const ctx = _getTtsCtx();
   const resumeP = ctx.state !== 'running' ? ctx.resume() : Promise.resolve();
@@ -7288,8 +7344,13 @@ async function _ttsPlayBlock(btn, blockEl) {
       method: 'POST',
       headers: _authHeaders(),
       body: JSON.stringify({ text, voice: _ttsVoice }),
-    });
-    if (!resp.ok) throw new Error('TTS ' + resp.status);
+    }).catch(e => { e.ttsReason = 'network'; throw e; });   // no answer at all
+    if (!resp.ok) {
+      const err = new Error('TTS ' + resp.status);
+      err.ttsReason = _ttsHeader(resp, 'X-TTS-Reason');
+      err.retryAfter = parseInt(_ttsHeader(resp, 'Retry-After'), 10) || 0;
+      throw err;
+    }
     const pcm = await resp.arrayBuffer();
     if (!pcm.byteLength) throw new Error('TTS empty');
 
@@ -7297,7 +7358,7 @@ async function _ttsPlayBlock(btn, blockEl) {
     if (ctx.state === 'suspended') await ctx.resume();
     // Another block was started (or Stop pressed) while this one loaded:
     // don't play over it.
-    if (_ttsActivePlayBtn !== btn) return;
+    if (_ttsActivePlayBtn !== btn) return false;
 
     const int16 = new Int16Array(pcm);
     const audioBuffer = ctx.createBuffer(1, int16.length, 24000);
@@ -7309,6 +7370,7 @@ async function _ttsPlayBlock(btn, blockEl) {
     source.connect(ctx.destination);
 
     btn.innerHTML = _SVG_STOP;
+    btn.title = '';   // an earlier failure's reason no longer holds
     btn.classList.remove('tts-loading');
     btn.classList.add('tts-playing');
     btn.setAttribute('aria-label', 'Stop narration');
@@ -7327,18 +7389,20 @@ async function _ttsPlayBlock(btn, blockEl) {
       }
     };
     source.start(0);
+    return true;
   } catch (err) {
     if (_ttsActivePlayBtn === btn && _TTS_HAS_BROWSER) {
       // 503 means no key is configured, so stop asking the server at all.
       // Anything else (429, 502, a dropped connection) is transient: fall
       // back for this block and try the server again on the next one.
       if (err.message === 'TTS 503') _ttsServerOk = false;
+      _ttsNoteFailure(btn, err, quiet, true);
       _ttsBrowserSpeak(btn, text);
-      return;
+      return true;
     }
     if (_ttsActivePlayBtn === btn) {
-      const label = (err.message || 'ERR').slice(0, 12);
-      btn.textContent = label;
+      btn.textContent = _ttsFailLabel(err);
+      _ttsNoteFailure(btn, err, quiet, false);
       btn.classList.remove('tts-loading', 'tts-playing');
       setTimeout(() => {
         if (!btn.classList.contains('tts-playing') && !btn.classList.contains('tts-loading')) {
@@ -7350,6 +7414,7 @@ async function _ttsPlayBlock(btn, blockEl) {
       _ttsReadNext();   // a missed block that can't play: go on to the next
     }
     _ttsActiveSource = null;
+    return false;
   }
 }
 

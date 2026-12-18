@@ -77,6 +77,24 @@ Once the key is configured and the display companion is running:
 
 Player input blocks, dice-roll blocks, and tutor/help blocks intentionally **don't** get a speaker button — they're metadata, not narrative voice. The 2000-character cap on the synthesis endpoint is the upper bound; longer narration blocks are truncated server-side.
 
+## When the natural voice fails
+
+A block that can't be read in the Gemini voice says why. On a browser with a voice of its own, the block is read in the browser's own voice instead, as before; the speaker button's tooltip says why, and so does a toast (except for a missing key, below): *Natural voice unavailable (Gemini quota used up, try again in 37 s). Using the browser voice.* There is at most one toast every 20 seconds, so Auto Narrate failing block after block doesn't cover the screen; the tooltip of each block still says why. On a browser without a voice, the button shows its short status for three seconds (`TTS 429`), with the same tooltip and toast.
+
+`/tts` names the reason in an `X-TTS-Reason` response header, and the words in the brackets come from it:
+
+| `X-TTS-Reason` | Status | The player sees | What to do |
+|---|---|---|---|
+| `quota` | 429, with `Retry-After` when Gemini says when | "Gemini quota used up, try again in 37 s" (or in minutes or hours) | Gemini refused for quota: the free tier's per-minute or daily limit. Wait, or enable billing at https://aistudio.google.com. |
+| `rate` | 429 | "over the display's limit of clips a minute" | The display's own limit, not Gemini's (see the "TTS 429" row under *Troubleshooting*). Wait a minute. |
+| `upstream` | 502 | "Gemini failed; the display's log says why" | Read the `[tts] FAIL` line in the display's log. |
+| `no key` | 503 | "no Gemini key set up", on the tooltip only while the browser voice reads: no toast, since without a key that voice is the free path. A browser without a voice gets the toast | With a browser voice, the page stops asking `/tts` for the rest of the session and reads every block in that voice. Without one, every block shows `TTS 503` and the tooltip, with the toast at most every 20 seconds, and nothing is read. Either way, set up a key (above) and restart the display for the natural voice. |
+| none | none | "no answer from the display" | The request got no answer: the display stopped, or the network dropped. The next block tries again. |
+
+Any other failure has no reason to name (a refused token, an empty clip, an error in the page): the toast says only *Natural voice unavailable*, and the tooltip carries the detail (`TTS 403`).
+
+Each Gemini failure also writes one line to the display's log (`display/app.log` when started with `start-display.sh`), with Gemini's own words: `[tts] FAIL reason=upstream voice=Enceladus chars=412: http 403: …`.
+
 ## Voice catalog
 
 Curated 9-voice subset from Gemini's 30-voice catalog, scoped for narrative DM voices.
@@ -151,9 +169,10 @@ The `--api-target` restriction means a leaked key can only call `generativelangu
 | `python3 display/tts.py --test` says "API key: unset" | No env var **and** no key file — save your key to `~/.config/claude-dnd/tts.key`. |
 | Speaker button shows "TTS 401" | API key invalid or disabled — re-mint at https://aistudio.google.com/apikey. |
 | Speaker button shows "TTS 403" | Key not authorized for `generativelanguage.googleapis.com` (Path B keys), or billing not configured on a new AI Studio account. |
-| Speaker button shows "TTS 429" | The display's own limit: more than 60 clips a minute from one address (phones behind one router share it), or more than 300 from the display machine itself. Through a tunnel or reverse proxy on the display machine that forwards to localhost (ngrok, cloudflared, nginx), every phone arrives as the display machine, so they all share those 300; one that forwards to the machine's LAN address makes them share 60. On a browser with a voice of its own the button shows no label: the block is read in the browser's own voice instead. Audio has its own budget, so a player's moves are never refused because of it. Wait a minute. |
-| Speaker button shows "TTS 502" | Gemini refused or failed the request: a free-tier rate limit, or a new AI Studio account without billing — enable billing at https://aistudio.google.com or set a prepaid balance. |
-| Speaker button shows "TTS 503" | Server reports TTS not configured — re-verify the key file and restart the display. |
+| A toast says "Natural voice unavailable (…)" | The words in the brackets name the reason; see *When the natural voice fails*. |
+| Speaker button shows "TTS 429" | The tooltip says which limit it was. "Gemini quota used up": Gemini's free-tier limit; wait the time it names, or enable billing. "Over the display's limit of clips a minute": the display's own limit: more than 60 clips a minute from one address (phones behind one router share it), or more than 300 from the display machine itself. Through a tunnel or reverse proxy on the display machine that forwards to localhost (ngrok, cloudflared, nginx), every phone arrives as the display machine, so they all share those 300; one that forwards to the machine's LAN address makes them share 60. On a browser with a voice of its own the button shows no label: the block is read in the browser's own voice instead. Audio has its own budget, so a player's moves are never refused because of it. Wait a minute. |
+| Speaker button shows "TTS 502" | Gemini refused or failed the request for a reason other than quota: an invalid or disabled key, or a new AI Studio account without billing — enable billing at https://aistudio.google.com or set a prepaid balance. The `[tts] FAIL` line in the display's log has Gemini's own words. |
+| Speaker button shows "TTS 503" | Server reports TTS not configured (tooltip: "no Gemini key set up") — re-verify the key file and restart the display. |
 | Audio doesn't play but no error label | Check device volume; on iOS Safari, click the speaker once to grant the AudioContext gesture, then auto-narrate will work for the rest of the session. |
 | 1-3 second delay before audio starts | Normal — Gemini Flash TTS synthesis latency. Type Speed `Fast` paired with auto-narrate gives the tightest pairing of text and voice. |
 

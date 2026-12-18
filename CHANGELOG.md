@@ -8,6 +8,21 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ---
 
+## [Unreleased]
+
+### Added
+- **A narration clip that can't be read in the natural voice says why.** Every `/tts` failure looked the same: the
+  browser's own voice read instead, or "TTS 502" flashed on the button, and Gemini's own quota refusal came back as a
+  502 that couldn't be told from any other error. `/tts` now names the reason in an `X-TTS-Reason` header: `quota`
+  (a 429, with `Retry-After` when Gemini says when), `rate` (the display's own per-minute limit), `upstream` (502) and
+  `no key` (503), and logs each Gemini failure as a `[tts] FAIL` line with Gemini's own words. The page puts the
+  reason on the play button's tooltip and in a toast (*Gemini quota used up, try again in 37 s*), at most one toast
+  every 20 seconds. A missing key gets the tooltip only while the browser voice reads, since that voice is then the
+  free path; a failure with no reason to name keeps its detail on the tooltip. The browser-voice fallback is
+  unchanged. `_ttsPlayBlock` now resolves `true` once audio starts and `false` when nothing plays, and takes
+  `{quiet: true}` for callers that report failures themselves. See *When the natural voice fails* in
+  `docs/SKILL-tts.md`.
+
 ## [2.10.0] — 2026-12-18 — Reactions before the hit, the story on the phone, and NPCs who only know what they have learned
 
 Sixteen changes, twelve of them from [@quave](https://github.com/quave) (Vlad Raevsky) and the knowledge registry
