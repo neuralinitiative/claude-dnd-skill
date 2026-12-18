@@ -453,8 +453,12 @@ class DesktopLayoutTests(_BrowserTest):
                         "FINGERPRINT", _FINGERPRINT_JS.strip()))
                     self.assertTrue(with_layout)
                     self.assertEqual(with_layout, without)
-                    shown = self.page.js("document.body.innerText").lower()
-                    self.assertNotIn(WORLD_TIME["time"], shown)
+                    # The desktop clock's time line stays off the phone (the
+                    # phone's own character strip shows the time on purpose).
+                    # None if the line is gone, so a rename can't pass this.
+                    self.assertIs(self.page.js(
+                        "(el => el ? el.checkVisibility() : null)(document.getElementById('wc-time'))"), False,
+                        "the desktop clock's time line is missing, or shows on the phone")
 
     def test_the_light_page_reads_at_the_same_measure(self):
         """The light theme's parchment card padded the text inside the

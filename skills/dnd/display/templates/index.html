@@ -3752,6 +3752,109 @@
   :root[data-skin="editorial"] .fq-card .fq-note { font-family: 'Newsreader', serif; font-size: 11px; }
   :root[data-skin="editorial"] details.fq-done > summary { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: .14em; }
 </style>
+<style id="phone-strip-live">
+  /* Phone view only: the bound character's live state, rebuilt from every
+     stats push by _renderPhoneLive(). The character strip sits above the
+     tabs (not to be confused with #phone-status, the turn status on Move);
+     the live block opens the Sheet tab, above the character file. The
+     shared screen shows neither.
+     Both keep a dark ground in every skin and theme, as the tab bar does,
+     so one palette reads everywhere. */
+  #phone-strip, #cp-live { display: none; }
+  body.input-only #phone-strip:not(:empty) {
+    display: block;
+    flex: 0 0 auto;
+    /* The fixed ⚙ button (#phone-settings: 42px wide, 10px from the edge)
+       sits over the strip's right end: the text stops short of it. */
+    padding: 8px 60px 7px 14px;
+    background: rgba(12,10,8,0.94);
+    border-bottom: 1px solid rgba(180,140,60,0.25);
+    font: 400 13px/1.35 ui-monospace, monospace;
+    color: #c2b48a;
+  }
+  /* The state flows as text, breaking between items, never inside one: an
+     item too long for the line ends in "…". _renderPhoneStrip keeps it to
+     two lines where it can (.ps-short: a name shortened to fit). */
+  #phone-strip .ps-row1 > span {
+    display: inline-block; max-width: 100%; vertical-align: top; margin-right: 4px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #phone-strip .ps-row1 > .ps-slots { display: inline; white-space: normal; }
+  #phone-strip .ps-name.ps-short { max-width: 8ch; }
+  #phone-strip .ps-name  { color: #f4e2a8; font-weight: 700; }
+  #phone-strip .ps-hp    { color: #e8a090; }
+  #phone-strip .ps-temp  { color: #8fc0e8; }
+  #phone-strip .ps-slots { color: #c8b0f0; }
+  #phone-strip .ps-insp  { color: #ffd98a; }
+  #phone-strip .ps-cond  { color: #e8a868; }
+  #phone-strip .ps-row2 {
+    margin-top: 2px; font-size: 12px; color: #a8976a;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  body.input-only #cp-live:not(:empty) { display: block; margin-bottom: 8px; }
+  #cp-live .cl-section { margin: 0 0 14px; }
+  #cp-live .cl-clock { margin: 0 0 12px; font: 400 13px/1.35 ui-monospace, monospace; color: #c2b48a; }
+  #cp-live .cl-head {
+    color: #ffd98a; font: 700 13px/1.3 ui-monospace, monospace;
+    letter-spacing: .08em; text-transform: uppercase;
+    border-bottom: 1px solid rgba(180,140,60,0.3); padding-bottom: 4px; margin-bottom: 6px;
+  }
+  #cp-live .cl-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0; }
+  #cp-live .cl-name  { color: #e8a868; }
+  #cp-live .cl-state { color: #d9b25c; font: 700 11px/1.3 ui-monospace, monospace; letter-spacing: .05em; text-transform: uppercase; }
+  /* The sidebar's quest and faction cards, at the Sheet's reading size. Their
+     badges and the fold's label are faint by design on the TV; here they get
+     full-strength colours that read on a phone held in any light. */
+  #cp-live .fq-card { font-size: 13px; padding: 7px 9px 7px 11px; }
+  #cp-live .fq-card .fq-badge { font-size: 10px; }
+  #cp-live .fq-card .fq-note  { font-size: 12px; color: #a8997a; }
+  #cp-live details.fq-done > summary { font-size: 11px; padding: 8px 0; color: #a8976a; opacity: 1; }
+  #cp-live .fq-badge.active     { color: #d9b25c; }
+  #cp-live .fq-badge.threat,
+  #cp-live .fq-badge.hostile    { color: #f07a6e; }
+  #cp-live .fq-badge.resolved,
+  #cp-live .fq-badge.allied,
+  #cp-live .fq-badge.friendly   { color: #6fd39b; }
+  #cp-live .fq-badge.failed     { color: #e0937e; }
+  #cp-live .fq-badge.neutral    { color: #cdb27a; }
+  #cp-live .fq-badge.unfriendly,
+  #cp-live .fq-badge.suspicious { color: #ee9a5a; }
+  #cp-live .fq-badge.unknown    { color: #c8b994; }
+
+  /* Vellum's light theme puts the phone on parchment: the live block keeps
+     its dark ground there, as a panel (the strip has its own background). */
+  :root[data-theme="light"]:not([data-skin]) body.input-only #cp-live:not(:empty) {
+    background: rgba(12,10,8,0.94); padding: 12px 12px 1px; border-radius: 8px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme]):not([data-skin]) body.input-only #cp-live:not(:empty) {
+      background: rgba(12,10,8,0.94); padding: 12px 12px 1px; border-radius: 8px;
+    }
+  }
+
+  /* Editorial: its strong chrome and type, in both themes. */
+  :root[data-skin="editorial"] body.input-only #phone-strip:not(:empty) {
+    background: var(--e-strong); border-bottom-color: var(--e-hair-strong); color: var(--e-on-strong);
+    font: 600 12.5px/1.45 'Syne', sans-serif; letter-spacing: .02em;
+  }
+  :root[data-skin="editorial"] #phone-strip .ps-name { color: var(--e-accent); font-weight: 800; }
+  :root[data-skin="editorial"] #phone-strip .ps-cond { color: var(--e-accent); }
+  :root[data-skin="editorial"] #phone-strip .ps-hp,
+  :root[data-skin="editorial"] #phone-strip .ps-temp,
+  :root[data-skin="editorial"] #phone-strip .ps-slots,
+  :root[data-skin="editorial"] #phone-strip .ps-insp,
+  :root[data-skin="editorial"] #phone-strip .ps-row2 { color: inherit; }
+  :root[data-skin="editorial"] #cp-live .cl-head {
+    color: var(--e-accent); border-bottom-color: var(--e-hair-strong);
+    font: 800 11px/1.3 'Syne', sans-serif; letter-spacing: .22em;
+  }
+  :root[data-skin="editorial"] #cp-live .cl-name { color: var(--e-on-strong); }
+  :root[data-skin="editorial"] #cp-live .cl-clock { color: var(--e-on-strong); font: 600 12.5px/1.45 'Syne', sans-serif; }
+  :root[data-skin="editorial"] #cp-live .cl-state { color: var(--e-accent); font: 700 10px/1.3 'Syne', sans-serif; letter-spacing: .12em; }
+  :root[data-skin="editorial"] #cp-live .fq-card .fq-note { color: var(--e-on-strong); }
+  :root[data-skin="editorial"] #cp-live details.fq-done > summary { color: var(--e-on-strong); opacity: .75; }
+</style>
 <style id="phone-story-feed">
   /* Phone view: the Move tab shows the story above the action box. The phone
      init moves #text-scroll into #input-body as a Move section, so the feed
@@ -4112,6 +4215,8 @@
     </div>
     <span id="input-toggle-arrow">▲</span>
   </div>
+  <!-- Phone-only character strip above the tabs (filled by _renderPhoneLive) -->
+  <div id="phone-strip"></div>
   <div id="input-body" data-active-tab="move">
     <!-- Phone-only tab bar (shown by ?view=input). Top-level switcher between
          the action input (Move) and the dice pad (Roll). The same DOM children
@@ -4180,6 +4285,8 @@
     </div>
     <!-- Phone-only character sheet pane (Sheet tab) -->
     <div id="character-pane" data-tab-section="character">
+      <!-- Live conditions, quests and factions above the file (filled by _renderPhoneLive) -->
+      <div id="cp-live"></div>
       <div id="cp-status">Loading…</div>
       <div id="cp-body"></div>
     </div>
@@ -8532,6 +8639,7 @@ function connect() {
       if (payload.stats.ruleset) {
         updateRulesetBadge(payload.stats.ruleset);
       }
+      _renderPhoneLive(payload.stats);
     }
     if (payload.staged_inputs !== undefined) {
       _handleStagedInputs(payload.staged_inputs);
@@ -8597,6 +8705,7 @@ function connect() {
       _sidebarBtn.classList.remove('visible');
       _setSidebarVisible(true);   // reset to visible for next campaign
       _ttsCatchUp = [];           // the old campaign's missed blocks are not read on
+      _renderPhoneLive({});       // the phone's strip and Sheet block start empty too
       clearDisplay();
     }
     if (payload.replay_batch) {
@@ -9033,6 +9142,128 @@ function _setActiveTab(tab) {
   }
 }
 
+// ── Phone character strip and Sheet live block ───────────────────────────
+// The phone's own character's state as the DM pushes it: a strip above the
+// tabs (HP, spell slots left, Inspiration, concentration, conditions, the
+// world clock), and at the top of the Sheet tab its conditions with the
+// party's quests and factions, as the sidebar's cards. Every stats push
+// carries the whole snapshot, so each one redraws both from it.
+
+// The bound character's card in this snapshot, matched by name in any case
+// (as the stream matches ?char=), or null when the party has no such name.
+// Read from the snapshot, not the page's merged cards: a push that replaces
+// the party drops a card the page would otherwise keep.
+function _phoneBoundPlayer(stats) {
+  const want = _phoneCharacter().toLowerCase();
+  return (stats.players || []).find(p => p && String(p.name).toLowerCase() === want) || null;
+}
+
+// The world clock as one line: date · time · season.
+function _phoneClock(stats) {
+  const wt = stats.world_time;
+  return wt ? [wt.date, wt.time, wt.season].filter(Boolean).map(_escHtml).join(' · ') : '';
+}
+
+// The strip, fitted to its width: see `ways` for what gives way first.
+function _renderPhoneStrip(stats) {
+  const strip = document.getElementById('phone-strip');
+  if (!strip) return;
+  const p = _phoneBoundPlayer(stats);
+  const span = (cls, html) => ` <span class="${cls}">${html}</span>`;
+  const conds = p ? (p.conditions || []).map(_escHtml) : [];
+  // Slots left per level, as the server reads a slot: `used` if sent,
+  // else `remaining`.
+  const slots = p ? Object.entries(p.spell_slots || {})
+    .filter(([, s]) => s && s.max)
+    .sort(([a], [b]) => a - b)
+    .map(([lvl, s]) => ({ lvl, max: s.max,
+                          left: 'used' in s ? s.max - (s.used || 0) : 'remaining' in s ? s.remaining : s.max }))
+    : [];
+  const clock = _phoneClock(stats);
+  // Draws the state one way (see `ways` below) and returns how many lines
+  // it takes. Every pushed value is escaped, numbers too: a card is stored
+  // as sent. Empty when there is nothing to show, which hides the strip.
+  const draw = way => {
+    let row1 = '';
+    if (p) {
+      const hp = p.hp || {};
+      const more = conds.length - way.shown;
+      row1 = span('ps-name' + (way.shortName ? ' ps-short' : ''), _escHtml(p.name)).slice(1)
+        + (hp.current != null ? span('ps-hp', `♥ ${_escHtml(hp.current)}/${_escHtml(hp.max ?? '?')}`) : '')
+        + (hp.temp ? span('ps-temp', `+${_escHtml(hp.temp)} tmp`) : '')
+        // In full a line breaks only after a "·", never inside a level's
+        // count, nor between the ✦ and the first.
+        + (slots.length ? span('ps-slots', '✦\u00a0' + (way.shortSlots
+            ? slots.map(s => _escHtml(s.left)).join('·')
+            : slots.map(s => _escHtml(`L${s.lvl}\u00a0${s.left}/${s.max}`)).join('\u00a0· '))) : '')
+        + (p.inspiration ? span('ps-insp', way.shortInsp ? '★' : '★ Insp') : '')
+        // Conditions before concentration, as on the Sheet: a long spell
+        // name, which never folds, then ends the strip and leaves the room
+        // before it to the conditions.
+        + conds.slice(0, way.shown).map(c => span('ps-cond', c)).join('')
+        + (more ? span('ps-cond', `+${more}`) : '')
+        + (p.concentration ? span('ps-cond', `◎ ${_escHtml(p.concentration)}`) : '');
+    }
+    strip.innerHTML = (row1 ? `<div class="ps-row1">${row1}</div>` : '')
+                    + (way.clock && clock ? `<div class="ps-row2">${clock}</div>` : '');
+    const r = strip.querySelector('.ps-row1');
+    return r ? Math.round(r.scrollHeight / parseFloat(getComputedStyle(r).lineHeight)) : 0;
+  };
+  // Two lines where it can, so the story keeps its room, and what matters
+  // mid-turn first: HP, concentration and conditions always show. When the
+  // state and the clock don't fit, the clock leaves (the Sheet tab has it),
+  // then the slots shorten to what's left per level, Inspiration to its
+  // icon and the name to a few letters; only then do conditions fold into
+  // "+N" (the Sheet lists them all). Nothing is ever hidden unseen: if even
+  // the tightest way needs a third line, the strip takes it, and conditions
+  // use it before any fold into "+N".
+  const n = conds.length, tight = { shortSlots: true, shortInsp: true, shortName: true };
+  const ways = [{ clock: true, shown: n }, { shown: n }, { shortSlots: true, shown: n },
+                { shortSlots: true, shortInsp: true, shown: n }, { ...tight, shown: n }];
+  for (let k = n - 1; k >= 0; k--) ways.push({ ...tight, shown: k });
+  const fits = lines => ways.find(way => draw(way) <= (way.clock && clock ? lines - 1 : lines));
+  if (!fits(2)) fits(draw(ways[ways.length - 1]));
+  _phoneStripWidth = strip.clientWidth;
+}
+
+let _phoneFqFoldOpen = false;   // the Sheet's "Resolved (n)" fold, across pushes
+let _phoneLastStats = {};       // the last snapshot, to redraw when the bound name changes
+let _phoneStripWidth = 0;       // the width the strip was fitted to
+// A phone turned upright fits the strip again; a resize that keeps the
+// width (an on-screen keyboard) leaves both as they are.
+window.addEventListener('resize', () => {
+  const strip = document.getElementById('phone-strip');
+  if (strip && strip.clientWidth !== _phoneStripWidth) _renderPhoneStrip(_phoneLastStats);
+});
+function _renderPhoneLive(stats) {
+  _phoneLastStats = stats;
+  _renderPhoneStrip(stats);
+  const p = _phoneBoundPlayer(stats);
+  const live = document.getElementById('cp-live');
+  if (live) {
+    const section = (title, body) => body
+      ? `<div class="cl-section"><div class="cl-head">${title}</div>${body}</div>` : '';
+    const row = (label, state) => `<div class="cl-row"><span class="cl-name">${_escHtml(label)}</span>`
+      + (state ? `<span class="cl-state">${state}</span>` : '') + `</div>`;
+    let conds = '';
+    if (p) {
+      (p.conditions || []).forEach(c => { conds += row(c); });
+      if (p.concentration) conds += row(p.concentration, 'concentrating');
+    }
+    // Read the fold from the page, so a tap just before the push counts.
+    const fold = live.querySelector('details.fq-done');
+    if (fold) _phoneFqFoldOpen = fold.open;
+    const quests = _fqQuestsHtml(stats.quests, _phoneFqFoldOpen);
+    const factions = _fqFactionsHtml(stats.factions);
+    // The clock first: the strip gives it up when it needs the room.
+    const clock = _phoneClock(stats);
+    live.innerHTML = (clock ? `<div class="cl-clock">${clock}</div>` : '')
+      + section('Conditions', conds)
+      + section('Quests', quests && `<div class="fq-list">${quests}</div>`)
+      + section('Factions', factions && `<div class="fq-list">${factions}</div>`);
+  }
+}
+
 // The character this phone plays: ?char= / ?character=, else the name typed
 // on the Roll tab.
 function _phoneCharacter() {
@@ -9314,6 +9545,7 @@ function _initDicePad() {
     nameEl.value = localStorage.getItem('dnd_player_name') || '';
     nameEl.addEventListener('input', () => {
       localStorage.setItem('dnd_player_name', nameEl.value.trim().slice(0, 24));
+      _renderPhoneLive(_phoneLastStats);   // the strip follows the new name now
     });
   }
 

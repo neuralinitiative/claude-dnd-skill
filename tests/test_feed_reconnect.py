@@ -847,10 +847,12 @@ class CatchUpTests(unittest.TestCase):
         endClip(); advance(1000); await settle();
         console.log(JSON.stringify({ read: ttsTexts }));
         """ % _HISTORY, before=_AUTO_NARRATE + """
-        // the sidebar the clear handler also resets lives in another section
+        // the sidebar and the phone's strip the clear handler also resets
+        // live in other sections
         const _playerData = {};
         const _sidebarBtn = document.createElement('button');
         function _setSidebarVisible() {}
+        function _renderPhoneLive() {}
         """)
         self.assertEqual(r["read"], ["The innkeeper steps into the rain."])
 
