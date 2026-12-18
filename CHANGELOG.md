@@ -16,9 +16,10 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   between sections. The idle hint now hides, the turn status is one 11px line, and the sections sit 4px apart,
   so the feed grows from 473 to 641px (269 to 437px on a 360×640 phone). The tabs, Stage and Skip Turn are
   44px touch targets, and Skip Turn keeps the far end of Stage's row, away from Stage. **Full Display** moves
-  from a fixed corner of every tab, where it covered the Sheet's text, into the ⚙ menu. The party's queue line
-  (*1/2 ready*, *Queued*) is 11px and readable too, and the action box no longer runs past the right edge. The
-  status's wording and timing, and the TV/desktop view, are unchanged.
+  from a fixed corner of every tab, where it covered the Sheet's text, into the ⚙ menu, whose rows are now one
+  48px height under any font. The party's queue line (*1/2 ready*, *Queued*) is 11px and readable too, and the
+  action box no longer runs past the right edge. The status's wording and timing, and the TV/desktop view, are
+  unchanged.
 
 ## [2.10.0] — 2026-12-18 — Reactions before the hit, the story on the phone, and NPCs who only know what they have learned
 

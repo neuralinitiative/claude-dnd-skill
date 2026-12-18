@@ -52,6 +52,10 @@ NARRATION = [
 #: The newest paragraph ends with this; the page is ready once it is on screen.
 LAST_WORDS = "woodsmoke, and bread."
 
+#: The web font each skin's controls are set in: the tests that measure under
+#: the web fonts skip when it could not be fetched.
+_SKIN_FONT = {"vellum": "Cinzel", "editorial": "Syne"}
+
 #: A phone's device id, as the phone sends it with a move.
 PHONE_DEVICE = {"X-DND-Device": "phone-compact-test"}
 
@@ -256,10 +260,55 @@ class PhoneCompactTests(unittest.TestCase):
         cls.chrome.close()
         cls.app.close()
 
-    def real_fonts(self) -> None:
-        """Let the page load the skins' web fonts for this test."""
+    #: Whether the web fonts can be fetched from here, once asked.
+    _web_fonts_reachable: "bool | None" = None
+
+    def font_sets(self):
+        """Widths and heights follow the font, so a layout must hold under
+        whatever a phone draws. Yields "fallback" with the web fonts blocked,
+        as on a device that cannot fetch them, then "web" with the skins'
+        web fonts allowed, unless they cannot be fetched from here (that
+        case is a skipped subtest). A page opened in between uses that set."""
+        yield "fallback"
         self.page.block_urls([])
-        self.addCleanup(self.page.block_urls, WEB_FONTS)
+        self.addCleanup(self._block_web_fonts)
+        if not self.web_fonts_reachable():
+            with self.subTest(fonts="web"):
+                self.skipTest("the web fonts cannot be fetched from here")
+            return
+        yield "web"
+
+    def web_fonts_reachable(self) -> bool:
+        """Ask once, within 3 s: offline, a page that links them can wait on
+        the lookup far longer than the tests wait for it."""
+        cls = type(self)
+        if cls._web_fonts_reachable is None:
+            cls._web_fonts_reachable = bool(self.page.js(
+                "Promise.race([fetch('https://fonts.googleapis.com/css2?family=Syne:wght@800',"
+                " {mode: 'no-cors', cache: 'no-store'}).then(() => true, () => false),"
+                " new Promise(r => setTimeout(() => r(false), 3000))])"))
+        return cls._web_fonts_reachable
+
+    def _block_web_fonts(self) -> None:
+        """Block the web fonts again, and drop the ones fetched from the
+        cache, so the next test's fallback run gets none."""
+        self.page.block_urls(WEB_FONTS)
+        self.page.send("Network.clearBrowserCache")
+
+    def use_font_set(self, fonts: str, family: str) -> None:
+        """Skip unless the page drew with `fonts`, judged by the web font
+        `family`: under the web set it may not have been fetched, and on a
+        slow machine a page once loaded it under the fallback set, before
+        the block took effect. The other set covers either case. (Not
+        document.fonts.check(), which is true for a family the page never
+        got an @font-face for.)"""
+        loaded = self.page.js(
+            "document.fonts.ready.then(() => [...document.fonts].some(f =>"
+            " f.family.replace(/[\"']/g, '') === %s && f.status === 'loaded'))" % json.dumps(family))
+        if fonts == "fallback" and loaded:
+            self.skipTest(f"the web font {family} got through the block")
+        if fonts == "web" and not loaded:
+            self.skipTest(f"the web font {family} could not be loaded")
 
     def setUp(self) -> None:
         self.app.reset()
@@ -354,27 +403,44 @@ class PhoneCompactTests(unittest.TestCase):
                     look = self.page.js(_LOOK_JS % "'full-mode-btn'")
                     self.assertGreaterEqual(look["contrast"], 4.5, "Full Display's label is hard to read")
 
+    def test_every_settings_row_is_one_full_size_target(self):
+        """The ⚙ menu's rows took their height from their text, so it changed
+        with the font: on a Mac's fonts Full Display's row was 43px and
+        Style's 50px, on Linux's Full Display's 42px and Theme's 45px. Each
+        row is one touch target of one height, at least 44px, under the
+        fallback fonts and the web fonts."""
+        rows = ("[...document.querySelectorAll('#ph-set-menu .ph-set-opt')]"
+                ".filter(r => r.getClientRects().length).map(r => [r.id, r.getBoundingClientRect().height])")
+        for fonts in self.font_sets():
+            for skin in ("vellum", "editorial"):
+                with self.subTest(fonts=fonts, skin=skin):
+                    self.phone(skin)
+                    self.open_settings()
+                    self.use_font_set(fonts, "Syne")   # the menu's font, in both skins
+                    seen = self.page.js(rows)
+                    self.assertGreaterEqual(len(seen), 3, f"the menu shows too few rows: {seen}")
+                    self.assertEqual(len({round(h, 1) for _, h in seen}), 1, f"the menu's rows differ in height: {seen}")
+                    self.assertGreaterEqual(min(h for _, h in seen), 44, f"a row of the menu is a small target: {seen}")
+
     def test_nothing_that_leaves_the_page_or_ends_the_turn_is_near_stage(self):
         """Stage is tapped for every move. A slip onto Skip Turn skips the turn,
         which can complete the round and lose the move being typed; a slip
         onto Full Display leaves the page and loses the draft. Each sits at
-        least a fingertip (44px) from Stage, upright and in landscape.
-        Measured with the skins' real fonts, which set the buttons' widths;
-        without a network the editorial cases skip."""
-        self.real_fonts()
-        for skin in ("vellum", "editorial"):
-            for width, height in ((360, 640), (640, 360)):
-                with self.subTest(skin=skin, size=f"{width}x{height}"):
-                    self.phone(skin, width=width, height=height)
-                    if skin == "editorial" and not self.page.js("document.fonts.check('800 16px Syne')"):
-                        self.skipTest("the Syne web font could not be loaded")
-                    self.pick_aldric()
-                    self.open_settings()
-                    b = self.boxes("skip-turn-btn", "full-mode-btn", "stage-btn")
-                    for name in ("skip-turn-btn", "full-mode-btn"):
-                        self.assertIsNotNone(b[name], f"{name} is not shown")
-                        self.assertGreaterEqual(_distance(b[name], b["stage-btn"]), 44,
-                                                f"{name} sits within a slip of Stage")
+        least a fingertip (44px) from Stage, upright and in landscape, under
+        the fallback fonts and the web fonts, which set the buttons' widths."""
+        for fonts in self.font_sets():
+            for skin in ("vellum", "editorial"):
+                for width, height in ((360, 640), (640, 360)):
+                    with self.subTest(fonts=fonts, skin=skin, size=f"{width}x{height}"):
+                        self.phone(skin, width=width, height=height)
+                        self.use_font_set(fonts, _SKIN_FONT[skin])
+                        self.pick_aldric()
+                        self.open_settings()
+                        b = self.boxes("skip-turn-btn", "full-mode-btn", "stage-btn")
+                        for name in ("skip-turn-btn", "full-mode-btn"):
+                            self.assertIsNotNone(b[name], f"{name} is not shown")
+                            self.assertGreaterEqual(_distance(b[name], b["stage-btn"]), 44,
+                                                    f"{name} sits within a slip of Stage")
 
     def test_moves_rolls_and_skips_have_full_size_targets(self):
         """Stage (every move), the tabs (every roll) and Skip Turn are tapped
@@ -408,51 +474,53 @@ class PhoneCompactTests(unittest.TestCase):
 
     def test_the_footer_row_fits_a_phone(self):
         """Skip Turn and Stage sit on one row on a 390px and a 360px phone,
-        each label on one line, nothing off the screen or overlapping.
-        Measured with the skins' real fonts: editorial's Syne is much wider
-        than its fallback. Without a network the editorial cases skip."""
-        self.real_fonts()
-        for skin in ("vellum", "editorial"):
-            for width in (390, 360):
-                with self.subTest(skin=skin, width=width):
-                    self.phone(skin, width=width)
-                    if skin == "editorial" and not self.page.js("document.fonts.check('800 16px Syne')"):
-                        self.skipTest("the Syne web font could not be loaded")
-                    self.pick_aldric()
-                    seen = self.page.js(_CONTROLS_JS)
-                    row, ids = seen["row"], ("skip-turn-btn", "stage-btn")
-                    for name in ids:
-                        self.assertTrue(seen["controls"][name]["oneLine"], f"{name}'s label breaks or is cut")
-                    self.assertGreaterEqual(row["left"], row["innerLeft"] - 0.5, "the footer row runs off the left")
-                    self.assertLessEqual(row["right"], row["innerRight"] + 0.5, "the footer row runs off the right")
-                    b = self.boxes(*ids)
-                    for i, one in enumerate(ids):
-                        for other in ids[i + 1:]:
-                            self.assertFalse(_overlap(b[one], b[other]), f"{one} overlaps {other}")
-                    self.assertEqual(len({round(b[i]["cy"]) for i in ids}), 1, f"the row wraps on a {width}px phone")
+        each label on one line, nothing off the screen or overlapping, under
+        the fallback fonts and the web fonts (editorial's Syne is much wider
+        than its fallback)."""
+        for fonts in self.font_sets():
+            for skin in ("vellum", "editorial"):
+                for width in (390, 360):
+                    with self.subTest(fonts=fonts, skin=skin, width=width):
+                        self.phone(skin, width=width)
+                        self.use_font_set(fonts, _SKIN_FONT[skin])
+                        self.pick_aldric()
+                        seen = self.page.js(_CONTROLS_JS)
+                        row, ids = seen["row"], ("skip-turn-btn", "stage-btn")
+                        for name in ids:
+                            self.assertTrue(seen["controls"][name]["oneLine"], f"{name}'s label breaks or is cut")
+                        self.assertGreaterEqual(row["left"], row["innerLeft"] - 0.5, "the footer row runs off the left")
+                        self.assertLessEqual(row["right"], row["innerRight"] + 0.5, "the footer row runs off the right")
+                        b = self.boxes(*ids)
+                        for i, one in enumerate(ids):
+                            for other in ids[i + 1:]:
+                                self.assertFalse(_overlap(b[one], b[other]), f"{one} overlaps {other}")
+                        self.assertEqual(len({round(b[i]["cy"]) for i in ids}), 1, f"the row wraps on a {width}px phone")
 
     def test_the_settings_button_covers_no_tab_and_no_story(self):
         """The ⚙ button is fixed at the screen's top right, over the end of
         the bar there, which keeps that end free for it. It keeps to the
         lower tab bar instead of hanging over the story, and its menu still
-        opens just under it."""
+        opens just under it. The tabs' widths follow the font, so this holds
+        under the fallback fonts and the web fonts."""
         tabs = ("Object.fromEntries([...document.querySelectorAll('.dp-tab')].map(t => { const b = t.getBoundingClientRect();"
                 " return [t.dataset.tab, {l: b.left, t: b.top, r: b.right, b: b.bottom}]; }))")
-        for skin in ("vellum", "editorial"):
-            with self.subTest(skin=skin):
-                self.phone(skin)
-                b = self.boxes("ph-set-toggle", "text-scroll")
-                gear, feed = b["ph-set-toggle"], b["text-scroll"]
-                self.assertGreaterEqual(gear["t"], 0, "the ⚙ button is off the screen")
-                for name, tab in self.page.js(tabs).items():
-                    self.assertFalse(_overlap(gear, tab), f"the ⚙ button covers the {name} tab")
-                self.assertLessEqual(gear["b"], feed["t"], "the ⚙ button covers the story")
-                self.page.js("document.getElementById('ph-set-toggle').click()")
-                self.page.js(_SETTLE_JS)
-                menu = self.boxes("ph-set-menu")["ph-set-menu"]
-                self.assertIsNotNone(menu, "the settings menu did not open")
-                self.assertGreaterEqual(menu["t"], gear["b"])
-                self.assertLessEqual(menu["t"], gear["b"] + 8, "the settings menu opens away from its button")
+        for fonts in self.font_sets():
+            for skin in ("vellum", "editorial"):
+                for width in (390, 360):
+                    with self.subTest(fonts=fonts, skin=skin, width=width):
+                        self.phone(skin, width=width)
+                        self.use_font_set(fonts, _SKIN_FONT[skin])
+                        b = self.boxes("ph-set-toggle", "text-scroll")
+                        gear, feed = b["ph-set-toggle"], b["text-scroll"]
+                        self.assertGreaterEqual(gear["t"], 0, "the ⚙ button is off the screen")
+                        for name, tab in self.page.js(tabs).items():
+                            self.assertFalse(_overlap(gear, tab), f"the ⚙ button covers the {name} tab")
+                        self.assertLessEqual(gear["b"], feed["t"], "the ⚙ button covers the story")
+                        self.open_settings()
+                        menu = self.boxes("ph-set-menu")["ph-set-menu"]
+                        self.assertIsNotNone(menu, "the settings menu did not open")
+                        self.assertGreaterEqual(menu["t"], gear["b"])
+                        self.assertLessEqual(menu["t"], gear["b"] + 8, "the settings menu opens away from its button")
 
     def test_the_move_sections_sit_close_and_inside_the_panel(self):
         """Move's sections were 9px apart, plus 10px margins round the action
@@ -506,20 +574,25 @@ class PhoneCompactTests(unittest.TestCase):
 
     def test_a_sent_move_is_one_plain_readable_line(self):
         """Once a move is on its way the status says so, as one line of 11-12px
-        text that reads in every skin and theme, rather than a 68px box."""
-        for skin in ("vellum", "editorial"):
-            for theme in ("dark", "light"):
-                with self.subTest(skin=skin, theme=theme):
-                    self.phone(skin, theme)
-                    self.send_move("I knock twice on the mill door.")
-                    b = self.boxes("phone-status")["phone-status"]
-                    self.assertIsNotNone(b, "a sent move is not reported")
-                    look = self.page.js(_LOOK_JS % "'phone-status'")
-                    self.assertIn("Sent", look["text"])
-                    self.assertTrue(11 <= look["fontSize"] <= 12, f"the status text is {look['fontSize']}px")
-                    self.assertLessEqual(b["h"], 1.6 * look["fontSize"], "the status is not one line")
-                    self.assertEqual((look["bgAlpha"], look["border"]), (0, 0), "the status is still a box")
-                    self.assertGreaterEqual(look["contrast"], 4.5, "the status is hard to read")
+        text that reads in every skin and theme, rather than a 68px box. The
+        line's width follows the font, so it stays one line under the
+        fallback fonts and the web fonts."""
+        for fonts in self.font_sets():
+            for skin in ("vellum", "editorial"):
+                for theme in ("dark", "light"):
+                    with self.subTest(fonts=fonts, skin=skin, theme=theme):
+                        self.app.reset()
+                        self.phone(skin, theme)
+                        self.use_font_set(fonts, _SKIN_FONT[skin])
+                        self.send_move("I knock twice on the mill door.")
+                        b = self.boxes("phone-status")["phone-status"]
+                        self.assertIsNotNone(b, "a sent move is not reported")
+                        look = self.page.js(_LOOK_JS % "'phone-status'")
+                        self.assertIn("Sent", look["text"])
+                        self.assertTrue(11 <= look["fontSize"] <= 12, f"the status text is {look['fontSize']}px")
+                        self.assertLessEqual(b["h"], 1.6 * look["fontSize"], "the status is not one line")
+                        self.assertEqual((look["bgAlpha"], look["border"]), (0, 0), "the status is still a box")
+                        self.assertGreaterEqual(look["contrast"], 4.5, "the status is hard to read")
 
     def fire_the_round(self) -> None:
         """Mira stages a move and readies it: with Aldric's ready too, the

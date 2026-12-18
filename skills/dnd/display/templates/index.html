@@ -3935,6 +3935,12 @@
   body.input-only #phone-settings { top: calc(env(safe-area-inset-top) + 9px); }
   body.input-only #ph-set-toggle { display: block; height: 26px; }
   body.input-only #ph-set-menu { top: 34px; }
+  /* The menu's rows took their height from their text, so it changed with
+     the font (42-51px) and Full Display's row stood out: each row is one
+     48px touch target, its text centred. */
+  body.input-only .ph-set-opt {
+    box-sizing: border-box; min-height: 48px; padding-top: 0; padding-bottom: 0;
+  }
 
   /* Sections sit 4px apart (they were 9px, with 10px round the action box
      and 12px under the footer), and the feed's own padding is trimmed. */
