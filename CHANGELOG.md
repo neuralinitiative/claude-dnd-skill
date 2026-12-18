@@ -8,7 +8,14 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ---
 
-## [Unreleased]
+## [2.10.0] — 2026-12-18 — Reactions before the hit, the story on the phone, and NPCs who only know what they have learned
+
+Sixteen changes, twelve of them from [@quave](https://github.com/quave) (Vlad Raevsky) and the knowledge registry
+from [@StepC4](https://github.com/StepC4). Each carries its own tests. Two are opt-in and change nothing until a
+table turns them on: the knowledge registry is offered once at load (a decline is remembered), and the cold archive
+stays off by default. What a table will notice without asking: the phone shows the story above the Move box, a roll
+made on the phone reaches the DM, quests and factions are cards, the desktop narration reads in a centred column,
+and a reaction a player readies is applied before the hit it changes.
 
 ### Added
 - **A reaction comes before the hit it changes.** Enemy turns are resolved inside the DM's reply, so a player who
@@ -77,6 +84,20 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   move, up to 30% of the screen, and the feed keeps its newest line in view as it gets shorter. In the Editorial
   skin the feed sits on the reading canvas, since its light theme's ink matches the dark phone chrome. The
   TV/desktop view is unchanged.
+- **Opt-in cold archive: `/dm:dnd cold-archive on|off`.** `/dm:dnd load` reads `state.md` in full, and every
+  archived session adds its 3–5 bullet summary to `state.md → ## Continuity Archive`, so the load grows with the
+  campaign. That archive is the DM's long memory, so it stays where it is by default. A table that would rather
+  trade some recall for a lighter load can turn on `cold_archive: on` (in `## Session Flags`, like `autosave`):
+  the summaries move word for word to `continuity-archive.md`, read only when a past event comes up, and
+  `state.md` keeps one `### Session N — date — label` heading per archived session as an index; each NPC row in
+  `npcs.md` and place in `world.md` that an entry names, or links (`[[Name|alias]]`), is tagged `(archive: S4, S9)`.
+  Turning it on
+  backs up `state.md` first and merges into an existing file instead of overwriting it; `/dm:dnd save` keeps the
+  index current; turning it off moves the summaries back and keeps the file as a backup. New script
+  `migrate_continuity_archive.py` (`--on`, `--off`, `--check`, `--yes`) and template
+  `templates/continuity-archive.md`; `--check` also names untagged NPC rows whose role an entry uses, so the alias
+  can be linked. `campaign_search.py` searches the file by default (key `continuity`) and
+  `npc_rename.py` renames in it. Off, nothing changes.
 
 ### Changed
 - **Quests and factions show as cards in the party sidebar.** Each row was cut off with an ellipsis at the
@@ -98,6 +119,25 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   had reserved a screen's height under it. The phone view is unchanged.
 
 ### Fixed
+- **A roll made on a phone reaches the DM.** `/player-input/dice` put the roll on the display but not in
+  `.input_queue`, which is all `check_input.py` and `autorun_wait.py` read, so an unprompted roll never reached
+  the DM's turn loop. It now reaches it as `[<Char>] (roll): <text>`. The phone's dice pad has a **Send with my
+  next message** box, ticked by default and remembered per browser: ticked, the phone keeps the roll as a chip
+  above the Move box (the newest five, kept across a reload of that tab; the chip's × drops one) and sends it with that
+  player's next move, in the same request, so the DM gets the roll just before the action instead of a turn about
+  the roll alone. Unticked, the roll is queued at once, at most 30 a minute per device, in a bucket apart from
+  moves. A roll that answers a `--dice-request` always goes at once; one for a named request isn't queued, since
+  the DM gets it through the request. A held roll is the phone's text, like the move itself: the display cleans
+  it the same way and doesn't check it against the rolls it made, queues it under the move's character, and takes
+  five at most, each cut to 250 characters. A move replaced before it fires keeps its rolls, and one withdrawn (`/player-input/unstage`) from
+  the phone that sent it hands them back. Like a typed action, a roll sent at once is queued only for a party
+  member whose name passes a typed action's check (matched in any case, written with the party's spelling; none
+  before the party is pushed) and, with `DND_REQUIRE_APPROVAL=1`, from an approved device, and its label is
+  cleaned exactly like an action's text (no shell metacharacters, line breaks or bidi marks), where it is read,
+  so the feed and `--wait` results carry it too: `Stealth (DEX)` shows as `Stealth DEX`. The queue is appended to instead of
+  overwritten, so lines that land before the DM drains it are all kept, and the file never exists without its
+  lines: a new queue is written aside and moved into place. The PTY wrapper (`wrapper.py`) accepts a roll's line,
+  and past its caps keeps the newest contiguous run that fits instead of dropping the whole queue.
 - **A held roll can't be made up on the phone.** A roll held with **Send with my next message** came back from the
   phone as text, and the display queued whatever text it got as `[<Char>] (roll): …`, so a typed number reached the
   DM looking like a real roll. The phone now sends the roll's log id (`/player-input/dice` answers with it), and the
@@ -177,20 +217,6 @@ after `calendar.py` moves time, and a dice request made with `--wait` gives up a
   Its runs now post to a throwaway stub server, and `tests/__init__.py` points every script the suite
   runs (`tracker.py` and `calendar.py` push through `push_stats.py` and `send.py`) at an unused port,
   whatever `DND_DISPLAY_PORT` the user has set.
-- **Opt-in cold archive: `/dm:dnd cold-archive on|off`.** `/dm:dnd load` reads `state.md` in full, and every
-  archived session adds its 3–5 bullet summary to `state.md → ## Continuity Archive`, so the load grows with the
-  campaign. That archive is the DM's long memory, so it stays where it is by default. A table that would rather
-  trade some recall for a lighter load can turn on `cold_archive: on` (in `## Session Flags`, like `autosave`):
-  the summaries move word for word to `continuity-archive.md`, read only when a past event comes up, and
-  `state.md` keeps one `### Session N — date — label` heading per archived session as an index; each NPC row in
-  `npcs.md` and place in `world.md` that an entry names, or links (`[[Name|alias]]`), is tagged `(archive: S4, S9)`.
-  Turning it on
-  backs up `state.md` first and merges into an existing file instead of overwriting it; `/dm:dnd save` keeps the
-  index current; turning it off moves the summaries back and keeps the file as a backup. New script
-  `migrate_continuity_archive.py` (`--on`, `--off`, `--check`, `--yes`) and template
-  `templates/continuity-archive.md`; `--check` also names untagged NPC rows whose role an entry uses, so the alias
-  can be linked. `campaign_search.py` searches the file by default (key `continuity`) and
-  `npc_rename.py` renames in it. Off, nothing changes.
 
 ### Fixed
 - **The Gemini API key no longer travels in the request URL.** `tts.py` called
@@ -261,25 +287,6 @@ after `calendar.py` moves time, and a dice request made with `--wait` gives up a
   cancel is still printed. `--wait` exits 2 whenever a roll is missing, also when the request was cancelled
   elsewhere or lost in a display restart, where it used to report success. The default `--wait-timeout` is 100 s
   instead of 120 s: an agent's shell tool commonly stops a command at 120 s, before the wait could cancel.
-- **A roll made on a phone reaches the DM.** `/player-input/dice` put the roll on the display but not in
-  `.input_queue`, which is all `check_input.py` and `autorun_wait.py` read, so an unprompted roll never reached
-  the DM's turn loop. It now reaches it as `[<Char>] (roll): <text>`. The phone's dice pad has a **Send with my
-  next message** box, ticked by default and remembered per browser: ticked, the phone keeps the roll as a chip
-  above the Move box (the newest five, kept across a reload of that tab; the chip's × drops one) and sends it with that
-  player's next move, in the same request, so the DM gets the roll just before the action instead of a turn about
-  the roll alone. Unticked, the roll is queued at once, at most 30 a minute per device, in a bucket apart from
-  moves. A roll that answers a `--dice-request` always goes at once; one for a named request isn't queued, since
-  the DM gets it through the request. A held roll is the phone's text, like the move itself: the display cleans
-  it the same way and doesn't check it against the rolls it made, queues it under the move's character, and takes
-  five at most, each cut to 250 characters. A move replaced before it fires keeps its rolls, and one withdrawn (`/player-input/unstage`) from
-  the phone that sent it hands them back. Like a typed action, a roll sent at once is queued only for a party
-  member whose name passes a typed action's check (matched in any case, written with the party's spelling; none
-  before the party is pushed) and, with `DND_REQUIRE_APPROVAL=1`, from an approved device, and its label is
-  cleaned exactly like an action's text (no shell metacharacters, line breaks or bidi marks), where it is read,
-  so the feed and `--wait` results carry it too: `Stealth (DEX)` shows as `Stealth DEX`. The queue is appended to instead of
-  overwritten, so lines that land before the DM drains it are all kept, and the file never exists without its
-  lines: a new queue is written aside and moved into place. The PTY wrapper (`wrapper.py`) accepts a roll's line,
-  and past its caps keeps the newest contiguous run that fits instead of dropping the whole queue.
 
 ## [2.8.0] — 2026-12-12 — Fights that end, the fallen that stay down, and narration audio past Google's December cutoff
 
