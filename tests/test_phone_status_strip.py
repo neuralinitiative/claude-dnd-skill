@@ -32,6 +32,8 @@ from chrome_harness import WEB_FONTS, AppServer, Chrome, load_display_app  # noq
 
 PHONE = (390, 844)
 DESKTOP = (1440, 900)
+#: Wide enough that the strip shows every item in full in any font.
+WIDE = (600, 900)
 
 
 # ── The app, fed like a table feeds it ───────────────────────────────────────
@@ -50,6 +52,11 @@ WORLD_TIME = {"date": "7 Deepmonth 1312", "day_name": "Starday",
 BUSY = {"hp": {"current": 22, "max": 27, "temp": 5},
         "spell_slots": {"1": {"max": 4, "used": 1}, "2": {"max": 3, "used": 2}, "3": {"max": 2}},
         "inspiration": True, "concentration": "Haste", "conditions": ["Poisoned"]}
+
+#: The game's conditions, to crowd the strip: how many it takes to fill a
+#: line depends on the font, so a test adds them until the strip is full.
+CONDITIONS = ["Blinded", "Charmed", "Deafened", "Exhaustion", "Frightened", "Grappled", "Incapacitated",
+              "Invisible", "Paralyzed", "Petrified", "Poisoned", "Prone", "Restrained", "Stunned", "Unconscious"]
 
 QUESTS = [
     {"name": "Return the bell to the chapel", "status": "Resolved"},
@@ -145,6 +152,26 @@ class PhoneStatusStripTest(unittest.TestCase):
         box = self.page.js(_BOXES % json.dumps(["phone-strip"]))["phone-strip"]
         return box["b"] - box["t"]
 
+    def push_crowded(self, card: dict, until: str) -> dict:
+        """Push `card` with one condition more each time until `until` (a
+        JavaScript test of the page) holds, and return the card that got it
+        there. How many conditions that takes depends on the font, so the
+        state is built here rather than assumed; it fails if all of
+        CONDITIONS don't get there."""
+        for k in range(len(CONDITIONS) + 1):
+            # The HP marks each push, so the wait below sees this one.
+            pushed = dict(card, hp=dict(card.get("hp") or {}, current=20 + k, max=99), conditions=CONDITIONS[:k])
+            self.app.push(players=[pushed])
+            self.strip_text(f"{20 + k}/99")
+            if self.page.js(until):
+                return pushed
+        self.fail(f"all {len(CONDITIONS)} conditions never made this true: {until}")
+
+    def tightest_lines(self, *items: "tuple[str, str]") -> int:
+        """How many lines the strip's row takes with just these [class, text]
+        items: the state at its tightest, measured in this font."""
+        return self.page.js(_LINES_WITH % json.dumps([list(item) for item in items]))
+
     def test_the_strip_shows_the_bound_character_above_the_tabs_and_follows_each_push(self):
         self.visit("?char=Mira")
         self.app.push(players=PARTY)
@@ -159,7 +186,7 @@ class PhoneStatusStripTest(unittest.TestCase):
         self.assertIn("15/27", self.strip_text("15/27"))
 
     def test_the_strip_shows_temp_hp_slots_left_inspiration_concentration_and_conditions(self):
-        self.visit("?char=Mira")
+        self.visit("?char=Mira", size=WIDE)   # room for every item in full
         self.app.push(players=[dict(PARTY[1], **{
             "hp": {"current": 22, "max": 27, "temp": 5},
             "spell_slots": {"2": {"max": 3, "used": 3}, "1": {"max": 4, "used": 1}, "3": {"max": 2}},
@@ -180,7 +207,7 @@ class PhoneStatusStripTest(unittest.TestCase):
     def test_slots_left_read_every_shape_a_push_may_send(self):
         # {used, max} is the documented shape; the server also keeps
         # {remaining, max} (a full replace may send it) and a bare {max}.
-        self.visit("?char=Mira")
+        self.visit("?char=Mira", size=WIDE)   # room for the slots in full
         self.app.push(players=[dict(PARTY[1], spell_slots={
             "1": {"max": 4, "remaining": 1}, "2": {"max": 3, "used": 1}, "3": {"max": 2}})])
         text = self.strip_text("L3")
@@ -298,8 +325,8 @@ class PhoneStatusStripTest(unittest.TestCase):
     def test_the_sheet_opens_on_the_clock_even_when_the_strip_has_no_room_for_it(self):
         self.visit("?char=Mira")
         self.page.js(_TAB % "character")
-        self.app.push(players=[dict(PARTY[1], **BUSY)], world_time=WORLD_TIME)
-        self.assertNotIn(WORLD_TIME["date"], self.strip_text("Haste"), "the strip had room for the clock")
+        self.app.push(world_time=WORLD_TIME)
+        self.push_crowded(dict(PARTY[1], **BUSY), _CLOCK_GONE)   # the strip gives up the clock's line
         text = self._wait(_TEXT_WITH % (json.dumps(WORLD_TIME["date"]), json.dumps("cp-live")))
         for part in ("time", "season"):
             self.assertIn(WORLD_TIME[part], text)
@@ -320,47 +347,54 @@ class PhoneStatusStripTest(unittest.TestCase):
     def test_no_text_in_the_strip_sits_under_the_settings_button(self):
         for skin in ("vellum", "editorial"):
             with self.subTest(skin=skin):
+                self.app.reset()
                 self.visit("?char=Mira", skin=skin)
-                self.app.push(players=[dict(PARTY[1], **BUSY)], world_time=WORLD_TIME)
-                self.strip_text("Insp")
+                self.app.push(world_time=WORLD_TIME)
+                # A state that fills the first line and wraps (the clock leaves).
+                self.push_crowded(dict(PARTY[1], **BUSY), _CLOCK_GONE)
                 under = self.page.js(_TEXT_UNDER % (json.dumps("phone-strip"), json.dumps("ph-set-toggle")))
                 self.assertEqual(under, [], "strip text under the ⚙ button")
 
-    def test_the_strip_takes_two_lines_at_most_on_a_small_phone(self):
-        # Eight conditions and long names took 150px of a 640px screen. The
-        # full list is on the Sheet tab; the strip keeps to two lines.
+    def test_a_crowded_strip_keeps_to_two_lines_on_a_small_phone(self):
+        # Many conditions and long names took 150px of a 640px screen. The
+        # full list is on the Sheet tab; the strip keeps to two lines when its
+        # tightest form fits them.
         small = (360, 640)
         long_name = "Aldric Thornwood of the Western March"
-        conds = ["Blinded", "Charmed", "Deafened", "Frightened of the Ashen Hound",
-                 "Grappled", "Poisoned", "Prone", "Restrained"]
         slots = {str(lvl): {"max": 3, "used": 1} for lvl in range(1, 6)}
         for skin in ("vellum", "editorial"):
             with self.subTest(skin=skin):
                 # Two lines, as a character with only name and HP takes them.
+                self.app.reset()
                 self.visit("?char=Aldric", size=small, skin=skin)
                 self.app.push(players=[PARTY[0]], world_time=WORLD_TIME)
                 self.strip_text("31/44")
                 two_lines = self.strip_height()
 
-                # Eight conditions: the clock gives way, the ones that still
-                # don't fit fold into +N.
-                self.app.push(players=[dict(PARTY[0], conditions=conds)])
-                text = self.strip_text("Blinded")
-                self.assertRegex(text, r"\+\d", "no +N for the conditions that don't fit")
-                self.assertLessEqual(self.strip_height(),
-                                     two_lines + 1)
+                # Conditions until some fold into +N: the clock gives way, and
+                # the strip stays at two lines.
+                self.push_crowded(PARTY[0], _FOLDED)
+                self.assertLessEqual(self.strip_height(), two_lines + 1)
 
                 # Everything at once, with long names: still two lines, the
-                # HP drawn, nothing under the ⚙ button.
+                # HP drawn, nothing under the ⚙ button. The longest spell
+                # whose tightest form fits two lines in this font; a longer
+                # one takes a third line (the next test).
                 self.visit("?char=" + quote(long_name), size=small, skin=skin)
-                self.app.push(players=[{"name": long_name, "hp": {"current": 31, "max": 44},
-                                        "spell_slots": slots, "inspiration": True,
-                                        "concentration": "Mordenkainen's Private Sanctum",
-                                        "conditions": conds}])
+                card = {"name": long_name, "hp": {"current": 31, "max": 44}, "spell_slots": slots,
+                        "inspiration": True, "conditions": CONDITIONS}
+                self.app.push(players=[card])
                 self.strip_text("31/44")
-                self.assertLessEqual(self.strip_height(),
-                                     two_lines + 1)
-                self.assertTrue(self.page.js(_DRAWN_INSIDE % (json.dumps("phone-strip"), json.dumps("31/44"))),
+                spell = next((spell for spell in ("Mordenkainen's Private Sanctum", "Hunger of Hadar", "Haste")
+                              if self.tightest_lines(("ps-name ps-short", long_name), ("ps-hp", "♥ 30/44"),
+                                                     ("ps-slots", "✦\u00a02·2·2·2·2"), ("ps-insp", "★"),
+                                                     ("ps-cond", f"+{len(CONDITIONS)}"),
+                                                     ("ps-cond", "◎ " + spell)) <= 2), None)
+                self.assertIsNotNone(spell, "even a short spell needs a third line in this font")
+                self.app.push(players=[dict(card, hp={"current": 30, "max": 44}, concentration=spell)])
+                self.strip_text("30/44")
+                self.assertLessEqual(self.strip_height(), two_lines + 1, f"over two lines with {spell}")
+                self.assertTrue(self.page.js(_DRAWN_INSIDE % (json.dumps("phone-strip"), json.dumps("30/44"))),
                                 "the HP is cut off")
                 self.assertEqual(self.page.js(_TEXT_UNDER % (json.dumps("phone-strip"), json.dumps("ph-set-toggle"))),
                                  [], "strip text under the ⚙ button")
@@ -386,6 +420,10 @@ class PhoneStatusStripTest(unittest.TestCase):
                         conds = every[:n]
                         self.app.push(players=[dict(caster, hp={"current": 40 + n, "max": 58}, conditions=conds)])
                         self.strip_text(f"{40 + n}/58")
+                        self.assertLessEqual(self.tightest_lines(
+                            ("ps-name ps-short", "Mira"), ("ps-hp", f"♥ {40 + n}/58"), ("ps-slots", "✦\u00a03·2·3·1·1"),
+                            ("ps-insp", "★"), *([("ps-cond", f"+{n}")] if n else []), ("ps-cond", "◎ Hunger of Hadar")),
+                            2, f"this font needs a third line even for the tightest state with {n} conditions")
                         state = self.page.js(_STRIP_TOKENS)
                         texts = [text for text, _ in state["tokens"]]
                         self.assertEqual([text for text, drawn in state["tokens"] if not drawn], [],
@@ -402,32 +440,41 @@ class PhoneStatusStripTest(unittest.TestCase):
 
     def test_a_strip_that_takes_a_third_line_shows_conditions_before_folding_them(self):
         # A level-17 caster with temp HP, Inspiration and a long concentration
-        # spell needs a third line in vellum even at its tightest. Once the
-        # strip takes it, conditions use the room rather than fold into "+N":
-        # only those that would need a fourth line fold.
+        # spell can need a third line even at its tightest. How narrow a phone
+        # that takes depends on the font, so the test first finds the widths
+        # where it does: with no conditions the strip takes three lines,
+        # nothing cut off. Once the strip takes the third line, conditions use
+        # the room rather than fold into "+N": only those that would need a
+        # fourth line fold.
         caster = {"name": "Mira", "hp": {"current": 60, "max": 88, "temp": 12},
                   "spell_slots": {str(lvl): {"max": n} for lvl, n in enumerate((4, 3, 3, 3, 3, 2, 2, 1, 1), 1)},
                   "inspiration": True, "concentration": "Mordenkainen's Private Sanctum"}
         every = ["Blinded", "Charmed", "Frightened", "Poisoned", "Prone", "Restrained"]
-        for size in ((360, 640), (390, 844)):
-            with self.subTest(size=size):
+        widths = []
+        for width in range(390, 319, -10):   # phones are 320px wide or more
+            self.app.reset()
+            self.visit("?char=Mira", size=(width, PHONE[1]))
+            self.app.push(players=[caster])
+            self.strip_text("60/88")
+            if self.page.js(_ROW_LINES) == 3 and all(drawn for _, drawn in self.page.js(_STRIP_TOKENS)["tokens"]):
+                widths.append(width)
+        self.assertTrue(widths, "no phone from 390 to 320px wide needs a third line for this state in this font")
+        for width in sorted({widths[0], widths[-1]}, reverse=True):   # the widest and the narrowest
+            with self.subTest(width=width):
                 self.app.reset()
-                self.visit("?char=Mira", size=size)
-                self.app.push(players=[caster], world_time=WORLD_TIME)
-                self.strip_text("60/88")
-                self.assertEqual(self.page.js(_ROW_LINES), 3, "this state no longer needs a third line")
+                self.visit("?char=Mira", size=(width, PHONE[1]))
                 for n in (2, 6):
                     self.app.push(players=[dict(caster, hp=dict(caster["hp"], current=60 + n), conditions=every[:n])])
                     self.strip_text(f"{60 + n}/88")
                     strip = self.page.js(_STRIP_TOKENS)
                     texts = [text for text, _ in strip["tokens"]]
                     self.assertEqual([text for text, drawn in strip["tokens"] if not drawn], [], f"{n} conditions: cut off")
-                    self.assertIn("◎ Mordenkainen's Private Sanctum", texts)
+                    self.assertEqual(texts[-1], "◎ Mordenkainen's Private Sanctum",
+                                     f"{n} conditions: the spell doesn't end the strip: {texts}")
                     shown = [c for c in every[:n] if c in texts]
                     folded = [int(text[1:]) for text in texts if re.fullmatch(r"\+\d+", text)]
                     self.assertEqual(len(shown) + sum(folded), n, f"{n} conditions: {texts}")
                     self.assertEqual(self.page.js(_ROW_LINES), 3, f"{n} conditions took a fourth line: {texts}")
-                    self.assertTrue(shown, f"{n} conditions all folded though the third line is taken: {texts}")
                     self.assertIs(self.page.js(_SLOTS_ICON_WITH_VALUE), True, "the ✦ ends a line apart from its slots")
                     if folded:
                         # Only what doesn't fit folds: one more needs a fourth line.
@@ -436,11 +483,15 @@ class PhoneStatusStripTest(unittest.TestCase):
 
     def test_the_strip_fits_again_when_the_phone_turns(self):
         # Fitted on a wide screen, then turned upright: the conditions that no
-        # longer fit fold again, so "+N" is on screen, not cut off.
-        conds = ["Blinded", "Charmed", "Deafened", "Frightened", "Grappled", "Poisoned", "Prone", "Restrained"]
+        # longer fit fold again, so "+N" is on screen, not cut off. Upright
+        # first, to find how many conditions fold there in this font.
+        self.visit("?char=Aldric", size=(360, 640))
+        card = self.push_crowded(PARTY[0], _FOLDED)
+        self.app.reset()
         self.visit("?char=Aldric", size=(740, 360))
-        self.app.push(players=[dict(PARTY[0], conditions=conds)])
-        self.assertNotRegex(self.strip_text("Restrained"), r"\+\d")
+        self.app.push(players=[card])
+        self.assertNotRegex(self.strip_text(f"{card['hp']['current']}/99"), r"\+\d",
+                            "the conditions that fold upright fold on the wide screen too")
         self.page.viewport(360, 640, mobile=True)
         self._wait(_DRAWN_INSIDE % (json.dumps("phone-strip"), json.dumps("+")))
 
@@ -587,6 +638,24 @@ _SLOTS_ICON_WITH_VALUE = r"""(() => {
     return Math.round(r.getClientRects()[0].top); };
   return top(0) === top(2);
 })()"""
+#: True once the clock has left the strip (the state needs its line).
+_CLOCK_GONE = "!!document.querySelector('#phone-strip .ps-row1') && !document.querySelector('#phone-strip .ps-row2')"
+#: True when some conditions are folded into "+N".
+_FOLDED = r"[...document.querySelectorAll('#phone-strip .ps-row1 > span')].some(s => /^\+\d+$/.test(s.textContent))"
+#: How many lines the strip's state row takes with just the given items (a
+#: list of [class, text], as JSON) in place of its own; the row is put back.
+_LINES_WITH = r"""(items => {
+  const r = document.querySelector('#phone-strip .ps-row1');
+  const saved = [...r.childNodes];
+  r.replaceChildren(...items.flatMap(([cls, text], i) => {
+    const s = document.createElement('span');
+    s.className = cls; s.textContent = text;
+    return i ? [document.createTextNode(' '), s] : [s];
+  }));
+  const lines = Math.round(r.scrollHeight / parseFloat(getComputedStyle(r).lineHeight));
+  r.replaceChildren(...saved);
+  return lines;
+})(%s)"""
 #: The strip as drawn: each item of its first row as [text, fully drawn
 #: inside the strip, not cut off or shortened with "…"], and whether the
 #: clock row is drawn.
