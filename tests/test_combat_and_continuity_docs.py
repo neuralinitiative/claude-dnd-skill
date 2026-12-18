@@ -64,6 +64,30 @@ class CombatRuleTests(unittest.TestCase):
         seq = self.skill[self.skill.index("**Per-turn combat sequence"):]
         self.assertIn("A hit you narrate is a hit you rolled", seq)
 
+    def test_a_readied_reaction_is_kept_and_applied_before_the_hit(self):
+        # Enemy turns are resolved inside the DM's reply, so a player who said
+        # "if the wolf would hit me I cast Shield" took the bite anyway.
+        seq = self.skill[self.skill.index("**Per-turn combat sequence"):]
+        rule = seq[seq.index("**A reaction comes before the hit it changes.**"):]
+        self.assertIn("`Readied:` line under `## Active Combat`", rule)
+        self.assertIn("keep it for the whole fight", rule)
+        self.assertIn("Before you narrate an enemy hit or spell that a readied reaction would change, apply it", rule)
+        self.assertIn("One reaction per character per round", rule)
+        self.assertIn("With `roll_mode: players`", rule)
+        self.assertIn("`Readied:` line", self.combat)
+
+    def test_each_reaction_has_its_numbers(self):
+        table = self.skill[self.skill.index("| Reaction | Trigger | Effect |"):]
+        for name, number in (("Shield", "AC +5"), ("Counterspell", "DC 10 + the spell's level"),
+                             ("Hellish Rebuke", "2d10 fire"), ("Uncanny Dodge", "halved"),
+                             ("Deflect Attacks", "1d10 + DEX modifier + Monk level"),
+                             ("Feather Fall", "no falling damage"), ("Slow Fall", "5 × Monk level")):
+            self.assertIn(name, table)
+            self.assertIn(number, table)
+        # Both rulesets where they differ.
+        self.assertIn("2014: a spell of the slot's level or lower fails", table)
+        self.assertIn("2024: the caster makes a CON save", table)
+
 
 class ContinuityRuleTests(unittest.TestCase):
     @classmethod
