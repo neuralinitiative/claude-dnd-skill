@@ -11,6 +11,12 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 ## [Unreleased]
 
 ### Added
+- **A reaction comes before the hit it changes.** Enemy turns are resolved inside the DM's reply, so a player who
+  said "if the wolf would hit me I cast Shield" never got a moment to cast it. A reaction a player readies, in any
+  words, now goes on a `Readied:` line under `## Active Combat` for the fight, and the DM applies it before
+  narrating the hit or spell it would change. With `roll_mode: players` an unreadied reaction that would change a hit
+  is offered once. SKILL.md gives the numbers for Shield, Counterspell (2014 and 2024), Hellish Rebuke, Uncanny Dodge,
+  Deflect Missiles / Deflect Attacks, Feather Fall and Slow Fall.
 - **The DM is told which lines it keeps repeating.** A model shown its own recent replies re-describes the same
   scene: the same gesture, the same smell, the same NPC line, reply after reply. `display/narration_loop.py` reads
   the display's log, finds 7-word phrases that appear in two of the DM's last three replies, and `check_input.py`

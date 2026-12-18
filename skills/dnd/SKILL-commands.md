@@ -713,7 +713,7 @@ Run `scripts/dice.py <notation>`. Display output verbatim. Examples: `d20`, `2d6
    ```bash
    python3 ${CLAUDE_SKILL_DIR}/display/push_stats.py --turn-order '{"order":[...],"current":"FirstName","round":1}'
    ```
-5. Save STATE_JSON to `state.md` under `## Active Combat`, with a `Fallen:` line beneath it. Add each creature to `Fallen` the turn it drops to 0 HP, and leave it out of any later `combat.py init`.
+5. Save STATE_JSON to `state.md` under `## Active Combat`, with a `Fallen:` line beneath it. Add each creature to `Fallen` the turn it drops to 0 HP, and leave it out of any later `combat.py init`. A reaction a player readies goes on a `Readied:` line in the same block (SKILL.md: *A reaction comes before the hit it changes*).
 6. Step through turns using the per-turn sequence (in SKILL.md Active DM Mode). If two rounds or three turns pass with no attack, damage or hostile action, the fight is over: go to step 7.
 7. On combat end (every enemy fallen, fled or surrendered, or the fight went quiet): update HP in character sheets, clear `## Active Combat`, `push_stats.py --turn-clear`, narrate aftermath, send XP summary, run `tracker.py -c <campaign> clear` (ends encounter conditions and round-long effects; minute/hour effects, exhaustion and petrification stay).
 

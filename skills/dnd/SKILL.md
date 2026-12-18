@@ -450,6 +450,18 @@ g. push_stats.py --turn-current  ← advance turn pointer (still separate — no
 ```
 Step (f) is the most commonly missed. Every narration block must be sent.
 **A hit you narrate is a hit you rolled.** Never describe an enemy's blow landing on a PC without its damage roll in step (b) and the PC's new HP in step (f). A wound written into the prose with no number leaves the sheet, the display and the next death save all wrong.
+**A reaction comes before the hit it changes.** Enemy turns are resolved inside your reply, so a player never gets a moment to react unless you make one. When a player readies a reaction, in any words and any language ("if the wolf would hit me I cast Shield"), note it on a `Readied:` line under `## Active Combat` (`Readied: Mira (Shield)`) and keep it for the whole fight. Before you narrate an enemy hit or spell that a readied reaction would change, apply it, in the roll line and in the prose, spend what it costs, and say so. One reaction per character per round. With `roll_mode: players`, a PC who has a reaction that would change a hit but hasn't readied it is offered it once ("The bite totals 14 against your AC 12. Cast Shield?") and you wait for the answer.
+
+| Reaction | Trigger | Effect |
+|---|---|---|
+| Shield (1st-level slot) | Hit by an attack | AC +5 until the start of their next turn: a total from AC to AC+4 that isn't a natural 20 misses, and so does every later attack this round under the raised AC |
+| Counterspell (3rd-level slot or higher) | A creature within 60 ft casts a spell | 2014: a spell of the slot's level or lower fails; a higher one fails only on the caster's check, d20 + spellcasting modifier vs DC 10 + the spell's level. 2024: the caster makes a CON save against the PC's spell save DC; on a fail the spell does nothing and the caster keeps its slot |
+| Hellish Rebuke (1st-level slot) | Damaged by a creature it can see | That creature makes a DEX save against the spell save DC: 2d10 fire, +1d10 per slot level above 1st, half on a save |
+| Uncanny Dodge (Rogue) | Hit by an attacker it can see | The attack's damage is halved |
+| Deflect Missiles (2014, Monk) / Deflect Attacks (2024) | Hit by a ranged weapon attack (2014) / an attack (2024) | Damage reduced by 1d10 + DEX modifier + Monk level |
+| Feather Fall (1st-level slot) / Slow Fall (Monk) | Falling | Feather Fall: up to five falling creatures drop 60 ft a round and take no falling damage. Slow Fall: 5 × Monk level less falling damage |
+
+Spell save DC is 8 + proficiency bonus + spellcasting modifier.
 Step (g) uses `push_stats.py --turn-current` directly because it has no narration to bundle with.
 `tracker.py effect tick` is the headless fallback — it fires regardless of whether the display is running.
 
