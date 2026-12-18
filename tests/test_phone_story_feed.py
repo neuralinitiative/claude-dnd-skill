@@ -408,11 +408,19 @@ class PhoneStoryFeedTest(unittest.TestCase):
         self.app.post("/chunk", {"text": "Mind the rope.", "npc": "Ferryman"})
         page.wait("!!document.querySelector('#text-content .npc-block')", timeout=60)
         # The waiting line's valve snaps the rest of the narration onto the
-        # screen (instantFlush) when it gives up. Asked of the page directly
-        # rather than read off the size of each typed step, which a slow
-        # runner inflates by dropping frames.
-        self.assertEqual(page.js("window.__snapsBeforeNpc"), 0,
-                         "the rest of the narration appeared at once instead of being typed")
+        # screen (instantFlush) when it gives up, after the default wait
+        # scaled by the slower typing: 16 s on the phone. A runner too busy to
+        # type the line in that time snaps it legitimately, and so does a page
+        # the browser reports hidden (typeNextChar renders a hidden tab's text
+        # at once), which can happen on a CI runner. What is checked is how
+        # long the line had waited when the VALVE snapped it: the bug this
+        # guards (the wait left at the desktop's 8 s) snaps at 8 s, and a
+        # slower runner can only make the wait longer.
+        snaps = page.js("window.__snaps")
+        floor = page.js("PENDING_BLOCK_MAX * charDelay / DEFAULT_CHAR_DELAY") - 1000
+        early = [s for s in snaps if s["valve"] and s["waited"] < floor]
+        self.assertEqual(early, [], f"the valve snapped the rest of the narration on before "
+                                    f"the phone's {floor + 1000} ms wait: {snaps}")
         self.assertIn(line, page.js("document.getElementById('text-content').textContent"))
 
     def test_the_new_text_pill_sits_above_the_input_on_move_only(self):
@@ -508,16 +516,20 @@ _TYPING_CLOCK = r"""(() => {
   };
   return true;
 })()"""
-#: Counts how often the typewriter is snapped to the end before a
-#: non-narration block lands: an instantFlush() with characters still queued
-#: (with none queued it is a no-op, which every inserted block makes). 0 when
-#: the narration typed out.
+#: Records each time the typewriter is snapped to the end before a
+#: non-narration block lands (an instantFlush() with characters still queued;
+#: with none queued it is a no-op, which every inserted block makes): how long
+#: the waiting block had been held, in ms, and whether the pending-block
+#: valve (its `tick`) made the call. Empty when the narration typed out.
 _SNAP_WATCH = r"""(() => {
   const feed = document.getElementById('text-content');
   const flush = window.instantFlush;
-  window.__snapsBeforeNpc = 0;
+  window.__snaps = [];
   window.instantFlush = function () {
-    if (charQueue.length > 0 && !feed.querySelector('.npc-block')) window.__snapsBeforeNpc += 1;
+    if (charQueue.length > 0 && !feed.querySelector('.npc-block'))
+      window.__snaps.push({waited: _pendingSince ? Date.now() - _pendingSince : -1,
+                           valve: /\btick\b/.test(new Error().stack || ""),
+                           hidden: document.hidden});
     return flush.apply(this, arguments);
   };
   return true;
