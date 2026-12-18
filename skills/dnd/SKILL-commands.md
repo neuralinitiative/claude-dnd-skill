@@ -23,7 +23,7 @@ Full step-by-step procedures for all `/dm:dnd` slash commands. Load this file at
 2. **Ruleset selection (added 2026-05-08).** Ask: *"D&D 5e ruleset for this campaign? **2014** (SRD 5.1, default — full mechanics, classic Player's Handbook structure) or **2024** (SRD 5.2, weapon mastery + origin feats + background ASIs + revised exhaustion)?"* Default to `2014` if no answer or ambiguous. Write the chosen value to `state.md` header line as `**Ruleset:** 2014` or `**Ruleset:** 2024`.
 
    If 2024 was chosen: verify the dataset exists with `ls ${CLAUDE_SKILL_DIR}/data/dnd5e_srd_2024.json`. If missing, run `python3 ${CLAUDE_SKILL_DIR}/scripts/build_srd.py --ruleset 2024` (one-time, ~3 min). Until the dataset exists, lookup-based features will fall back to 2014.
-3. `mkdir -p ~/.claude/dnd/campaigns/<name>/characters ~/.claude/dnd/campaigns/<name>/journal` — `journal/` is player-visible (SKILL.md → *Player journal*); a player's notes file is created there the first time they ask for a note.
+3. `mkdir -p ~/.claude/dnd/campaigns/<name>/characters ~/.claude/dnd/campaigns/<name>/journal ~/.claude/dnd/campaigns/<name>/maps` — `journal/` and `maps/` are player-visible (SKILL.md → *Player journal*); a player's notes file is created there the first time they ask for a note. Copy `${CLAUDE_SKILL_DIR}/templates/journal/events.md` and `${CLAUDE_SKILL_DIR}/templates/journal/prices.md` into `journal/`.
 4. Copy and populate templates from `${CLAUDE_SKILL_DIR}/templates/` — state.md, world.md, npcs.md, session-log.md. The state.md header keeps the `**Ruleset:**` field set in step 2.
 5. Ask: **party size** and **starting level**
 6. **Tone/Genre Wizard** — present all four in one message:
@@ -364,6 +364,8 @@ Campaign "<name>" created from <source title>.
 Write session events to session-log.md, update state.md (location, active quests, party HP/resources, recent events), update any characters/*.md that changed. Mirror each updated character to global roster (`~/.claude/dnd/characters/<name>.md`).
 
 **Companion logs:** write every companion `LOG:` line you are holding to its log, `companions/<Slug>-log.md`, as `SKILL-companions.md` → *Using the reply* describes. No line stays held after a save.
+
+**Journal events:** append to `journal/events.md` every event of this session that has no line there yet, one plain line each, newest last, only what the party witnessed or learned (SKILL.md → *Player journal*). The continuity micro-save writes them during play; with `autosave: off` this is when they reach the players' Events view.
 
 **Inspiration tracking:** On every save, record each PC's Inspiration state in `state.md → ## Current Situation → Party status`. Use explicit text: `Inspiration ✓` if held, omit or `No Inspiration` if not. Inspiration persists across sessions and is NOT cleared by long rests. Example: `Mara: HP 24/24. Inspiration ✓. Theo: HP 24/24.`
 
