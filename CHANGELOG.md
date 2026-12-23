@@ -8,6 +8,39 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 
 ---
 
+## [Unreleased]
+
+### Added
+- **The journal's Events, Prices and Maps.** The shared screen gets a **Journal** panel (❦ beside DM Help; in the
+  editorial rail) with three views, and each phone's Notes tab becomes its **Journal** tab, with the same three
+  beside the notes: **Events**, `journal/events.md` as one item per line, opening at the newest; **Prices**,
+  `journal/prices.md`; and **Maps**, the images under the campaign's `maps/` folder, loose ones first, then one
+  collapsible group per folder, nested, each opening in a zoomable viewer. The shared screen never shows notes.
+  New routes, gated like the notes (the token in LAN mode, this machine's own address without one, no CORS): `GET
+  /journal/events` and `GET /journal/prices` go through the notes' reader; `GET /journal/maps` lists the maps, and
+  `GET /journal/map/<path>` serves only an image the list could show, read down from `maps/`, with `nosniff`, a
+  Content-Security-Policy that blocks scripts, and a same-origin resource policy. Links (symlinks, Windows
+  junctions), anything resolving outside `maps/`, dotfiles and other file types are never listed or followed, so
+  hidden maps stay in `dm/`; a missing map, a folder named like one, or a name the disk refuses answers 404. The
+  page fetches each map with the token and shows it from a `data:` URL, whose origin is its own, so a map opened
+  in a tab of its own (*Open image in new tab*, a long press) never runs script as the display. A map is served
+  byte for byte: the whole file is player-visible, an SVG's comments, hidden layers and metadata included, and `%%
+  … %%` does not apply to maps, so a DM version with secrets goes in `dm/`; file and folder names are seen too.
+  SKILL.md → *Player journal* tells the DM what goes in each, in a few lines: one line per event the party saw,
+  appended at each continuity micro-save (the autosave hook's checkpoint asks for them too) and at `/dm:dnd save`
+  (so a turn pays no extra write, and with `autosave: off` the events arrive at the save); prices the party knows,
+  unseen stock inside `%% … %%`; maps in `maps/<module>/<encounter>/`, the whole file and its path player-visible.
+  The detail is in `display/README.md` and the templates. `/dm:dnd new` creates `maps/` and starts both files from
+  the new `templates/journal/`.
+
+### Changed
+- **A rename reaches every journal file.** `npc_rename.py` renamed inside the players' notes
+  (`journal/*-notes.md`) only, so after a rename `journal/events.md` and `journal/prices.md` kept the old name on
+  every screen, and a name found only there was "not found". It now renames in every `journal/*.md` (in any case,
+  following no link). Every journal file is player-visible, so the plan and the prompt list those files apart,
+  with a warning that the players will see the change; SKILL-commands.md says a reveal (a new name the party
+  learns) is a new event, not a rename.
+
 ## [2.10.0] — 2026-12-18 — Reactions before the hit, the story on the phone, and NPCs who only know what they have learned
 
 Sixteen changes, twelve of them from [@quave](https://github.com/quave) (Vlad Raevsky) and the knowledge registry

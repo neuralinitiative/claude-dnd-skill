@@ -1,4 +1,4 @@
-"""A phone opened as a character shows that character's notes on a Notes tab.
+"""A phone opened as a character shows that character's notes on a Journal tab.
 
 The notes file is `journal/<character>-notes.md` in the campaign folder
 (served by GET /journal/notes/<name>, see test_journal_notes.py). The tab
@@ -27,7 +27,7 @@ from chrome_harness import (CHROME, WEB_FONTS, AppServer, Chrome, load_display_a
 
 
 #: Runs before the page's own scripts on every load.
-#: - Time is the boundary here: the Notes tab polls on a slow timer, so timers
+#: - Time is the boundary here: the Journal tab polls on a slow timer, so timers
 #:   of 10 s or more are held for the test to fire (window.__tick()); the
 #:   page's other timers run as usual.
 #: - It counts the page's requests for journal files (window.__journalFetches)
@@ -135,7 +135,7 @@ class PhoneNotesTabTest(unittest.TestCase):
         self.write("ann-lee-notes.md", ANN)
         self.write("bo-notes.md", "# Bo's notes\n- Bo's secret plan\n")
         self.open_phone("Ann Lee")
-        self.assertEqual(self.seen()["tabs"], ["Move", "Roll", "Sheet", "Notes"])
+        self.assertEqual(self.seen()["tabs"], ["Move", "Roll", "Sheet", "Journal"])
 
         self.tap("notes")
         self.page.wait_for("document.getElementById('np-body').innerText.includes('ferryman')")
@@ -236,7 +236,7 @@ class PhoneNotesTabTest(unittest.TestCase):
                                  on_screen: b.right <= innerWidth,
                                  clear_of_gear: b.right <= gear.left || b.left >= gear.right }; });
                     })()""")
-                    self.assertEqual([s["tab"] for s in seen], ["Move", "Roll", "Sheet", "Notes"])
+                    self.assertEqual([s["tab"] for s in seen], ["Move", "Roll", "Sheet", "Journal"])
                     for s in seen:
                         self.assertEqual(s, {"tab": s["tab"], "label_fits": True,
                                              "on_screen": True, "clear_of_gear": True})
@@ -253,82 +253,6 @@ class PhoneNotesTabTest(unittest.TestCase):
         self.assertEqual((seen["tabs"], seen["notes"]), ([], False))
         self.assertEqual(self.page.js("window.__journalFetches"), 0)
         self.assertNotIn("miller", self.page.js("document.body.innerText"))
-
-
-# Another open PR (#123, tests/test_journal_views_page.py) imports CHROME,
-# _Chrome and _load_app from this file, with the API they had before
-# chrome_harness. They stay as thin adapters over it so the two PRs can merge
-# in either order. Delete them, and KeptNamesTest, once nothing imports them.
-_load_app = load_display_app
-
-
-class _Chrome:
-    """A Chrome with this file's page setup, under the old method names."""
-
-    def __init__(self) -> None:
-        if sys.platform == "win32":               # the old CHROME was None there
-            raise unittest.SkipTest("not run on Windows yet")
-        self._chrome = Chrome()
-        self._page = self._chrome.page
-        self._page.block_urls(WEB_FONTS)
-        self._page.before_each_load(_BEFORE_PAGE)
-
-    def _call(self, method: str, params: dict | None = None, timeout: float = 20) -> dict:
-        return self._chrome.send(method, params, session=self._page.session, timeout=timeout)
-
-    def viewport(self, width: int, height: int, mobile: bool) -> None:
-        self._page.viewport(width, height, mobile)
-
-    def navigate(self, url: str) -> None:
-        self._page.navigate(url)
-
-    def js(self, expression: str):
-        return self._page.js(expression)
-
-    def wait_for(self, expression: str, timeout: float = 10):
-        return self._page.wait_for(expression, timeout)
-
-    def close(self) -> None:
-        self._chrome.close()
-
-
-class KeptNamesTest(unittest.TestCase):
-    """CHROME, _Chrome and _load_app work as they did before chrome_harness."""
-
-    def test_on_windows_the_old_chrome_skips_as_it_did(self) -> None:
-        with mock.patch.object(sys, "platform", "win32"):
-            with self.assertRaises(unittest.SkipTest):
-                _Chrome()
-
-    @unittest.skipUnless(CHROME, "Chrome not found (set CHROME_BIN)")
-    @untried_on_windows
-    def test_the_old_names_drive_a_phone_with_this_files_page_setup(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        env = mock.patch.dict(os.environ, {"DND_CAMPAIGN_ROOT": str(root),
-                                           "DND_RUNTIME_DIR": str(root / ".runtime")})
-        env.start()
-        self.addCleanup(env.stop)
-        app = _load_app(root / ".runtime")
-        Path(app.CAMP_FILE).write_text("demo", encoding="utf-8")
-        (root / "campaigns" / "demo" / "journal").mkdir(parents=True)
-        server = AppServer(app.app)
-        self.addCleanup(server.close)
-        chrome = _Chrome()
-        self.addCleanup(chrome.close)
-
-        chrome.viewport(390, 844, mobile=True)
-        chrome.navigate(f"{server.base}/?char=Ann%20Lee&test_skin=editorial")
-        chrome.wait_for("document.readyState === 'complete'"
-                        " && document.body.classList.contains('input-only')")
-        # _BEFORE_PAGE ran before the page: its hooks are there and it picked the skin.
-        self.assertEqual(chrome.js("typeof window.__tick"), "function")
-        self.assertEqual(chrome.js("localStorage.getItem('dnd-skin')"), "editorial")
-        # _call takes the params as a dict and talks to the page.
-        reply = chrome._call("Runtime.evaluate", {"expression": "6 * 7", "returnByValue": True})
-        self.assertEqual(reply["result"]["value"], 42)
-        chrome.navigate("about:blank")
 
 
 if __name__ == "__main__":
