@@ -3644,7 +3644,7 @@
   body.input-only #phone-status.ps-resolving{ color:var(--e-accent, #FF7A2D); }
 </style>
 <style id="journal-notes">
-  /* Notes tab (phone only): the phone's own character's notes, laid out like
+  /* Journal tab (phone only): the phone's own character's notes, laid out like
      the Sheet pane, whose markdown styles it shares. Every other tab section
      hides while it is open; the shared TV screen never shows it. */
   #notes-pane { display: none; }
@@ -4006,6 +4006,211 @@
     color: var(--cp-violet);
   }
 </style>
+<style id="journal-views">
+  /* Journal views: Events, Prices and Maps, in the shared screen's Journal
+     panel and beside the notes on a phone's Journal tab. Colours are variables,
+     so each skin and theme restyles both surfaces in one place. */
+  #journal-panel, body.input-only #notes-pane {
+    --jv-ink: #e6d6b0; --jv-head: #f0d890; --jv-mut: #b8a26a;
+    --jv-line: rgba(180,140,60,0.3); --jv-chip: rgba(180,140,60,0.18); --jv-accent: rgba(220,180,90,0.85);
+  }
+
+  /* ── Shared screen: the Journal button and panel ── */
+  #journal-btn {
+    position: fixed;
+    bottom: 22px; right: 132px;
+    z-index: 6;
+    font-family: 'Cinzel', serif;
+    font-size: 9px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: rgba(200,165,80,0.82);
+    background: rgba(20,14,6,0.55);
+    border: 1px solid rgba(180,140,60,0.5);
+    border-radius: 3px;
+    padding: 6px 12px;
+    cursor: pointer;
+    box-shadow: 0 0 6px rgba(180,140,60,0.15);
+    transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+  }
+  #journal-btn:hover, #journal-btn.active { color: rgba(220,185,100,1); border-color: rgba(210,170,80,0.85); background: rgba(30,20,8,0.75); }
+  body.input-only #journal-btn, body.input-only #journal-panel { display: none !important; }
+  #journal-panel {
+    position: fixed;
+    top: 0; right: 0; bottom: 0;
+    width: min(760px, 94vw);
+    z-index: 40;
+    display: flex; flex-direction: column;
+    background: rgba(14,10,5,0.97);
+    border-left: 1px solid var(--jv-line);
+    box-shadow: -12px 0 40px rgba(0,0,0,0.55);
+    color: var(--jv-ink);
+    font-family: Georgia, 'Times New Roman', serif;
+  }
+  #journal-panel[hidden] { display: none; }
+  #journal-head { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--jv-line); }
+  #journal-title {
+    flex: 1;
+    font-family: 'Cinzel', serif; font-size: 13px; letter-spacing: 2px; text-transform: uppercase;
+    color: var(--jv-head);
+  }
+  #journal-close {
+    background: none; border: 1px solid var(--jv-line); border-radius: 3px;
+    color: var(--jv-head); cursor: pointer; font-size: 14px; line-height: 1; padding: 5px 9px;
+  }
+  #journal-close:hover { border-color: var(--jv-accent); }
+  #journal-views { display: flex; gap: 8px; padding: 10px 18px 6px; }
+  .jv-view {
+    flex: 1 1 0; padding: 6px 8px; cursor: pointer;
+    background: transparent; color: var(--jv-mut);
+    border: 1px solid var(--jv-line); border-radius: 16px;
+    font-family: 'Cinzel', serif; font-size: 12px; letter-spacing: 1px;
+  }
+  .jv-view:hover { color: var(--jv-head); }
+  .jv-view.active { color: var(--jv-head); background: var(--jv-chip); border-color: var(--jv-accent); }
+  #journal-status { padding: 4px 22px; font-size: 13px; color: var(--jv-mut); font-style: italic; }
+  #journal-status:empty { display: none; }
+  #journal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 22px 40px; font-size: 15px; line-height: 1.55; }
+  #journal-body h1, #journal-body h2, #journal-body h3 { font-family: 'Cinzel', serif; color: var(--jv-head); }
+  #journal-body h1 { font-size: 21px; margin: 16px 0 6px; }
+  #journal-body h2 { font-size: 16px; letter-spacing: 1px; margin: 24px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--jv-line); }
+  #journal-body h3 { font-size: 14px; margin: 16px 0 6px; }
+  #journal-body p { margin: 4px 0 10px; }
+  #journal-body strong { color: var(--jv-head); }
+  #journal-body ul, #journal-body ol { margin: 4px 0 10px; padding-left: 22px; }
+  #journal-body table { width: 100%; border-collapse: collapse; margin: 6px 0 14px; font-size: 14px; }
+  #journal-body th, #journal-body td { border: 1px solid var(--jv-line); padding: 5px 8px; text-align: left; }
+  #journal-body th { background: var(--jv-chip); color: var(--jv-head); }
+  #journal-body blockquote { margin: 8px 0 12px; padding: 4px 12px; border-left: 3px solid var(--jv-line); color: var(--jv-mut); }
+  #journal-body hr { border: none; border-top: 1px solid var(--jv-line); margin: 14px 0; }
+
+  /* Events: one line per event, newest last. */
+  #journal-body > [data-view="events"] ul { list-style: none; padding: 0; margin: 0; }
+  #journal-body > [data-view="events"] li { padding: 6px 0; border-bottom: 1px solid var(--jv-line); }
+  #journal-body .jv-code, body.input-only #np-body .jv-code {
+    margin: 8px 0; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere;
+    font: 0.85em/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: var(--jv-chip); border-radius: 4px;
+  }
+
+  /* Maps: a grid of cards per folder, folders as nested collapsible groups. */
+  .map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: 0 0 10px; }
+  #journal-body .map-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  .map-card {
+    display: flex; flex-direction: column; gap: 6px; padding: 6px; min-width: 0;
+    background: var(--jv-chip); border: 1px solid var(--jv-line); border-radius: 8px;
+    color: var(--jv-ink); font: inherit; font-size: 13px; line-height: 1.3; text-align: left;
+    cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  }
+  .map-card:hover { border-color: var(--jv-accent); }
+  .map-thumb { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: rgba(0,0,0,0.25); border-radius: 4px; }
+  .map-name { overflow-wrap: anywhere; }
+  .map-group { border-top: 1px solid var(--jv-line); padding-top: 8px; margin-bottom: 8px; }
+  .map-group > summary { cursor: pointer; color: var(--jv-head); font-weight: 600; padding: 4px 0 8px; -webkit-tap-highlight-color: transparent; }
+  .map-count { color: var(--jv-mut); font-weight: 400; font-size: 0.85em; }
+  .map-count::before { content: '('; }
+  .map-count::after { content: ')'; }
+  .map-group .map-group { border-top: none; margin: 0 0 4px 12px; padding-top: 0; }
+
+  /* Map viewer: full screen, above the panel and every drawer. */
+  #map-viewer {
+    position: fixed; inset: 0; z-index: 10600;
+    display: flex; flex-direction: column;
+    background: #050402;
+  }
+  #map-viewer[hidden] { display: none; }
+  #map-viewer-bar {
+    display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+    padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+    border-bottom: 1px solid rgba(180,140,60,0.25);
+    color: #f4e2a8; font: 700 14px/1.2 ui-monospace, monospace;
+  }
+  #map-viewer-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #map-viewer-bar button {
+    flex: 0 0 auto; min-width: 40px; min-height: 40px; padding: 0 10px;
+    background: transparent; color: #e2c47a; border: 1px solid rgba(180,140,60,0.5); border-radius: 6px;
+    font: 700 16px/38px ui-monospace, monospace; cursor: pointer;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  }
+  #map-viewer-scroll {
+    flex: 1 1 auto; min-height: 0; display: flex; overflow: auto;
+    -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y pinch-zoom;
+  }
+  /* Maps are often drawn on a transparent background: give them paper.
+     _fitMap() sizes it (zoom 1 = the whole map in sight); margin:auto
+     centres it without clipping a zoomed map's top or left. */
+  #map-viewer-img { display: block; flex: none; margin: auto; max-width: none; height: auto; background: #f4ecd8; }
+
+  /* ── Phone: the Journal tab (Notes, Events, Prices, Maps) ── */
+  /* "Journal" is the widest label: each tab takes the width its label needs,
+     and editorial's capitals step down a touch, so all four fit from a 360px
+     phone up, clear of ⚙. */
+  body.input-only .dp-tab { flex: 1 1 auto; padding-left: 4px; padding-right: 4px; }
+  :root[data-skin="editorial"] body.input-only .dp-tab { font-size: min(13px, 3vw); }
+  /* Its views, in a bar that stays at the top of the pane while it scrolls. */
+  #np-views { display: none; }
+  body.input-only #np-views {
+    display: flex; gap: 6px;
+    position: sticky; top: -12px; z-index: 2;
+    margin: -12px -14px 8px; padding: 10px 14px 8px;
+    background: var(--e-strong, #0b0805);
+    border-bottom: 1px solid var(--jv-line);
+  }
+  body.input-only .np-view {
+    flex: 1 1 0; min-width: 0; min-height: 36px; padding: 6px 4px;
+    background: transparent; color: var(--jv-mut);
+    border: 1px solid var(--jv-line); border-radius: 18px;
+    font: 700 12px/1.1 ui-monospace, monospace; letter-spacing: 0.04em;
+    cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  }
+  body.input-only .np-view.active { color: var(--jv-head); background: var(--jv-chip); border-color: var(--jv-accent); }
+  :root[data-skin="editorial"] body.input-only .np-view { font-family: 'Syne', sans-serif; }
+  :root[data-skin="editorial"] body.input-only .np-view.active { background: var(--e-accent); color: var(--e-dice-text); border-color: var(--e-accent); }
+  /* Events on the phone: one line per event, no bullet glyph. */
+  body.input-only #np-body > [data-view="events"] li { padding: 5px 0; border-bottom: 1px solid var(--jv-line); }
+  body.input-only #np-body > [data-view="events"] li::before { content: none; }
+
+  /* Light theme (vellum): a parchment panel. */
+  :root[data-theme="light"]:not([data-skin="editorial"]) #journal-panel {
+    --jv-ink: rgb(45,35,20); --jv-head: rgb(95,62,15); --jv-mut: rgba(110,75,20,0.8);
+    --jv-line: rgba(140,95,20,0.3); --jv-chip: rgba(140,95,20,0.12); --jv-accent: rgba(140,95,20,0.75);
+    background: rgba(250,242,222,0.98);
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme]):not([data-skin="editorial"]) #journal-panel {
+      --jv-ink: rgb(45,35,20); --jv-head: rgb(95,62,15); --jv-mut: rgba(110,75,20,0.8);
+      --jv-line: rgba(140,95,20,0.3); --jv-chip: rgba(140,95,20,0.12); --jv-accent: rgba(140,95,20,0.75);
+      background: rgba(250,242,222,0.98);
+    }
+  }
+
+  /* Editorial: the skin's own tokens (they follow its light/dark theme), its
+     type, and the Journal button in the right-edge rail. */
+  :root[data-skin="editorial"] #journal-panel {
+    --jv-ink: var(--e-ink); --jv-head: var(--e-ink); --jv-mut: var(--e-mut);
+    --jv-line: var(--e-hair); --jv-chip: var(--e-block); --jv-accent: var(--e-accent);
+    background: var(--e-canvas);
+    font-family: 'Newsreader', Georgia, serif;
+  }
+  :root[data-skin="editorial"] #journal-title,
+  :root[data-skin="editorial"] .jv-view,
+  :root[data-skin="editorial"] #journal-body h1,
+  :root[data-skin="editorial"] #journal-body h2,
+  :root[data-skin="editorial"] #journal-body h3 { font-family: 'Syne', sans-serif; font-weight: 700; }
+  :root[data-skin="editorial"] .jv-view.active { background: var(--e-accent); color: var(--e-dice-text); border-color: var(--e-accent); }
+  :root[data-skin="editorial"] body:not(.input-only) #ed-rail #journal-btn {
+    position: static !important; inset: auto !important;
+    display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    width: 76px; min-height: 64px; box-sizing: border-box; padding: 9px 6px;
+    background: var(--e-strong); color: var(--e-on-strong);
+    border: 1px solid var(--e-hair-strong); border-radius: 5px;
+    font-family: 'Syne', sans-serif; font-weight: 700; font-size: 9px; letter-spacing: .1em; text-transform: uppercase;
+    line-height: 1.2; text-align: center; cursor: pointer; box-shadow: none;
+  }
+  :root[data-skin="editorial"] body:not(.input-only) #ed-rail #journal-btn:hover { border-color: var(--e-accent); color: var(--e-accent); }
+  :root[data-skin="editorial"] body:not(.input-only) #ed-rail #journal-btn.active { background: var(--e-accent); color: var(--e-dice-text); border-color: var(--e-accent); }
+  :root[data-skin="editorial"] body:not(.input-only) #ed-rail #journal-btn .ed-ic { font-size: 19px; line-height: 1; }
+</style>
 </head>
 <body>
 
@@ -4096,6 +4301,37 @@
 <!-- DM Help — on-demand hint button -->
 <button id="dm-help-btn" title="Request a DM hint for the current scene">◈ DM Help</button>
 
+<!-- Journal (shared screen): Events, Prices and Maps from the campaign's journal/
+     and maps/ folders. Never a player's notes: those stay on that player's phone. -->
+<button id="journal-btn" type="button" title="Journal: events, prices and maps"><span class="ed-ic">❦</span> <span class="ed-lbl">Journal</span></button>
+<aside id="journal-panel" aria-label="Journal" hidden>
+  <div id="journal-head">
+    <span id="journal-title">Journal</span>
+    <button id="journal-close" type="button" title="Close (Esc)" aria-label="Close">✕</button>
+  </div>
+  <div id="journal-views">
+    <button class="jv-view active" data-view="events" type="button">Events</button>
+    <button class="jv-view"        data-view="prices" type="button">Prices</button>
+    <button class="jv-view"        data-view="maps"   type="button">Maps</button>
+  </div>
+  <div id="journal-status"></div>
+  <div id="journal-body">
+    <div data-view="events"></div>
+    <div data-view="prices" hidden></div>
+    <div data-view="maps" hidden></div>
+  </div>
+</aside>
+<!-- Map viewer (shared screen and phones): one map, zoomable. -->
+<div id="map-viewer" role="dialog" aria-label="Map" hidden>
+  <div id="map-viewer-bar">
+    <span id="map-viewer-title"></span>
+    <button type="button" data-zoom="-1" aria-label="Zoom out">−</button>
+    <button type="button" data-zoom="1" aria-label="Zoom in">+</button>
+    <button type="button" id="map-viewer-close" aria-label="Close">✕</button>
+  </div>
+  <div id="map-viewer-scroll"><img id="map-viewer-img" alt=""></div>
+</div>
+
 <!-- Editorial right-edge rail + drawer scrim (shown only under data-skin="editorial" on the TV view).
      #dm-help-btn and #phone-mode-btn are adopted into the rail at load; they are position:fixed,
      so Vellum (rail = display:contents) keeps their original placement untouched. -->
@@ -4173,7 +4409,7 @@
       <button class="dp-tab active" data-tab="move" type="button">Move</button>
       <button class="dp-tab"        data-tab="roll" type="button">Roll</button>
       <button class="dp-tab"        data-tab="character" type="button">Sheet</button>
-      <button class="dp-tab"        data-tab="notes" type="button">Notes</button>
+      <button class="dp-tab"        data-tab="notes" type="button">Journal</button>
     </div>
     <div id="phone-status" data-tab-section="move"></div>
     <div id="staged-queue" data-tab-section="move"></div>
@@ -4235,10 +4471,22 @@
       <div id="cp-status">Loading…</div>
       <div id="cp-body"></div>
     </div>
-    <!-- Phone-only notes pane (Notes tab): this character's journal/<name>-notes.md -->
+    <!-- Phone-only notes pane (Journal tab): this character's journal/<name>-notes.md,
+         and the journal's Events, Prices and Maps beside it -->
     <div id="notes-pane" data-tab-section="notes">
+      <div id="np-views">
+        <button class="np-view active" data-view="notes"  type="button">Notes</button>
+        <button class="np-view"        data-view="events" type="button">Events</button>
+        <button class="np-view"        data-view="prices" type="button">Prices</button>
+        <button class="np-view"        data-view="maps"   type="button">Maps</button>
+      </div>
       <div id="np-status">Loading…</div>
-      <div id="np-body"></div>
+      <div id="np-body">
+        <div id="np-notes" data-view="notes"></div>
+        <div data-view="events" hidden></div>
+        <div data-view="prices" hidden></div>
+        <div data-view="maps" hidden></div>
+      </div>
     </div>
   </div>
 </div>
@@ -9114,12 +9362,13 @@ function _setActiveTab(tab) {
   // each subsequent open so HP / slots / conditions stay current with the
   // campaign file (which the DM updates between turns).
   if (tab === 'character') _loadCharacterSheet();
-  // Notes: read now, then again while the tab stays open, so a note the DM
-  // writes shows up without a reload.
+  // Notes: read the open view (Notes, Events, Prices or Maps) now, then again
+  // while the tab stays open, so a line the DM writes shows up without a
+  // reload.
   clearInterval(_notesPoll);
   if (tab === 'notes') {
-    _loadPhoneNotes();
-    _notesPoll = setInterval(_loadPhoneNotes, 20000);
+    _phoneJournal.load();
+    _notesPoll = setInterval(_phoneJournal.load, 20000);
   }
 }
 
@@ -9132,7 +9381,7 @@ function _phoneCharacter() {
           || '').trim();
 }
 
-// ── Notes pane (Notes tab) ───────────────────────────────────────────────
+// ── Notes pane (Journal tab) ─────────────────────────────────────────────
 // The phone's own character's notes, journal/<name>-notes.md, rendered like
 // the sheet. The server strips their hidden parts (%% … %%) before sending.
 let _notesPoll = null;
@@ -9140,7 +9389,7 @@ let _notesMd = null;   // the text on screen, so an unchanged poll leaves it be
 let _notesAsked = 0;   // numbers each load: only the newest one may render
 async function _loadPhoneNotes() {
   const status = document.getElementById('np-status');
-  const bodyEl = document.getElementById('np-body');
+  const bodyEl = document.getElementById('np-notes');
   if (!status || !bodyEl) return;
   const asked = ++_notesAsked;
   const ch = _phoneCharacter();
@@ -9158,6 +9407,7 @@ async function _loadPhoneNotes() {
     // Loads can overlap (a poll while the tab reopens): a slower, older
     // answer must not replace a newer one.
     if (asked !== _notesAsked) return;
+    if (_phoneJournal.view !== 'notes') return;
     if (!res.ok) {
       status.textContent = res.status === 404
         ? 'No notes yet. Ask the DM to note something for you.'
@@ -9176,6 +9426,326 @@ async function _loadPhoneNotes() {
     if (asked === _notesAsked) status.textContent = `Network error — ${e.message || e}`;
   }
 }
+
+// ── Journal views: Events, Prices, Maps ──────────────────────────────────
+// journal/events.md, journal/prices.md and the images under maps/, shown in
+// the shared screen's Journal panel and on a phone's Journal tab. The server
+// serves only these files and strips their hidden parts (%% … %%).
+
+// Events: one plain line per event, newest last. A plain line becomes a list
+// item, indented or not, so two events never run together. Markdown that is
+// already there stays: a heading of any level stays a heading (the renderer
+// draws up to h3), "+ " and "* " items stay items, and an indented line goes
+// on the item above it only when the DM wrote that one as an item. A fenced
+// block (its marks and at most one word, ```text) is shown as written,
+// escaped in a <pre>, and ends only on a line that is just the fence; a
+// fence that never closes is an ordinary line, so one stray fence can't
+// turn every newer event into code.
+function _eventsHtml(md) {
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const lines = md.replace(/\r\n/g, '\n').split('\n');
+  const closing = (from, fence) => {
+    for (let k = from; k < lines.length; k++) {
+      const c = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(lines[k]);
+      if (c && c[1][0] === fence[0] && c[1].length >= fence.length) return k;
+    }
+    return -1;
+  };
+  const html = [];
+  let text = [];         // lines for the Markdown renderer
+  let item = false;      // the last line out is an item the DM wrote
+  const flush = () => { if (text.length) html.push(_renderMarkdown(text.join('\n'))); text = []; };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const open = /^ {0,3}(`{3,}|~{3,})[ \t]*[^\s`~]*[ \t]*$/.exec(line);   // marks and at most one word
+    const end = open ? closing(i + 1, open[1]) : -1;
+    if (end > 0) {
+      flush();
+      html.push(`<pre class="jv-code">${esc(lines.slice(i + 1, end).join('\n'))}</pre>`);
+      i = end;
+      item = false;
+      continue;
+    }
+    const h = /^ {0,3}(#{1,6})\s+(.*)$/.exec(line);
+    if (line.trim() === '' || /^\s*(\||>|---)/.test(line)) { text.push(line); item = false; }
+    else if (h) { text.push('#'.repeat(Math.min(h[1].length, 3)) + ' ' + h[2]); item = false; }
+    else if (/^\s*([-+*]|\d+\.)\s+/.test(line)) { text.push(line.replace(/^(\s*)[+*](?=\s)/, '$1-')); item = true; }
+    else if (item && /^\s+\S/.test(line)) text[text.length - 1] += ' ' + line.trim();
+    else { text.push('- ' + line.trim()); item = false; }
+  }
+  flush();
+  return html.join('');
+}
+
+const _JOURNAL_TEXT = {
+  events: { route: '/journal/events', html: _eventsHtml,
+            empty: 'No events yet. They appear here as the story unfolds.' },
+  prices: { route: '/journal/prices', html: _renderMarkdown,
+            empty: 'No prices yet. They appear here once you visit a shop.' },
+};
+
+// Maps: the images under maps/, as its folder tree. Images are token-
+// protected, so each is fetched with the auth headers (an <img src> can't
+// send a header) and shown from a data: URL; a changed file (new mtime) is
+// fetched again. An <img> never runs an SVG's script, but "Open image in new
+// tab" or a long press opens the src as a document, where it would: a data:
+// URL has an origin of its own (opaque), so there it runs as any other site
+// would, never as the display. A blob: URL would have the display's origin.
+const _mapImages = new Map();   // path → { key, url: Promise<data: URL> }
+function _mapUrl(m) {
+  const key = `${m.path}@${m.mtime}`;
+  const hit = _mapImages.get(m.path);
+  if (hit && hit.key === key) return hit.url;
+  const url = fetch('/journal/map/' + m.path.split('/').map(encodeURIComponent).join('/'),
+                    { headers: _authHeaders(), cache: 'no-store' })
+    .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.blob(); })
+    .then(blob => new Promise((done, fail) => {
+      const reader = new FileReader();
+      reader.onload = () => done(reader.result);
+      reader.onerror = () => fail(reader.error);
+      reader.readAsDataURL(blob);
+    }));
+  _mapImages.set(m.path, { key, url });
+  url.catch(() => { if (_mapImages.get(m.path)?.url === url) _mapImages.delete(m.path); });
+  return url;
+}
+
+// After each listing: let go of the images of maps no longer listed.
+function _forgetUnlistedMaps(maps) {
+  const listed = new Set(maps.map(m => m.path));
+  for (const path of [..._mapImages.keys()]) if (!listed.has(path)) _mapImages.delete(path);
+}
+
+const _mapLabel = (s) => s.replace(/[-_]+/g, ' ').trim() || s;
+
+// Loose images first, then one collapsible group per folder, nested the way
+// maps/ is (maps/<module>/<encounter>/…), in natural order (Act 2 before
+// Act 10). Groups start closed; one the reader opened stays open when the
+// list is drawn again.
+function _mapsHtml(maps, container) {
+  const open = new Set([...container.querySelectorAll('details[open]')].map(d => d.dataset.folder));
+  // Folders in a Map, so one named "constructor" or "__proto__" is a folder.
+  const folder = () => ({ files: [], dirs: new Map() });
+  const tree = folder();
+  maps.forEach((m, i) => {
+    let node = tree;
+    m.path.split('/').slice(0, -1).forEach(d => {
+      if (!node.dirs.has(d)) node.dirs.set(d, folder());
+      node = node.dirs.get(d);
+    });
+    node.files.push(i);
+  });
+  const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  const count = (node) => [...node.dirs.values()].reduce((n, d) => n + count(d), node.files.length);
+  const draw = (node, prefix) => {
+    const cards = node.files.sort((a, b) => byName(maps[a].name, maps[b].name)).map(i =>
+      `<button class="map-card" type="button" data-i="${i}"><img class="map-thumb" alt="">`
+      + `<span class="map-name">${_escHtml(_mapLabel(maps[i].name))}</span></button>`).join('');
+    const groups = [...node.dirs.keys()].sort(byName).map(d => {
+      const key = prefix + d;
+      return `<details class="map-group" data-folder="${_escHtml(key)}"${open.has(key) ? ' open' : ''}>`
+        + `<summary><span class="map-folder">${_escHtml(_mapLabel(d))}</span> `
+        + `<span class="map-count">${count(node.dirs.get(d))}</span></summary>`
+        + draw(node.dirs.get(d), key + '/') + '</details>';
+    }).join('');
+    return (cards ? `<div class="map-grid">${cards}</div>` : '') + groups;
+  };
+  return draw(tree, '');
+}
+
+// Thumbnails load only for cards in sight: not inside a closed group.
+function _loadMapThumbs(container, maps) {
+  container.querySelectorAll('.map-card').forEach(card => {
+    const img = card.querySelector('img');
+    if (img.dataset.asked || card.closest('details:not([open])')) return;
+    img.dataset.asked = '1';
+    _mapUrl(maps[+card.dataset.i]).then(u => { img.src = u; }, () => {});
+  });
+}
+
+// The map viewer, over everything: zoom buttons, ✕ or Esc to close.
+function _openMap(m) {
+  const v = document.getElementById('map-viewer');
+  const img = document.getElementById('map-viewer-img');
+  const title = document.getElementById('map-viewer-title');
+  v.dataset.path = m.path;
+  title.textContent = _mapLabel(m.name);
+  img.removeAttribute('src');
+  img.dataset.zoom = '1';
+  img.style.width = '0';
+  v.hidden = false;
+  _mapUrl(m).then(u => { if (v.dataset.path === m.path) img.src = u; },
+                  e => { title.textContent = `${_mapLabel(m.name)} — could not load (${e.message || e})`; });
+}
+// Zoom 1 fits the whole map in the viewer; each step up is one more fit.
+// An SVG with no size of its own may report none: it then fits the width.
+function _fitMap() {
+  const img = document.getElementById('map-viewer-img');
+  const box = document.getElementById('map-viewer-scroll');
+  if (!img.getAttribute('src')) return;
+  const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 0;
+  const fit = ratio ? Math.min(box.clientWidth, box.clientHeight * ratio) : box.clientWidth;
+  img.style.width = Math.floor(fit * (+img.dataset.zoom || 1)) + 'px';
+}
+function _closeMap() {
+  const v = document.getElementById('map-viewer');
+  if (!v || v.hidden) return false;
+  v.hidden = true;
+  delete v.dataset.path;
+  return true;
+}
+(function _initMapViewer() {
+  const v = document.getElementById('map-viewer');
+  if (!v) return;
+  document.getElementById('map-viewer-close').addEventListener('click', _closeMap);
+  const img = document.getElementById('map-viewer-img');
+  img.addEventListener('load', _fitMap);
+  window.addEventListener('resize', () => { if (!v.hidden) _fitMap(); });
+  v.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => {
+    img.dataset.zoom = Math.max(1, Math.min(6, (+img.dataset.zoom || 1) + (+b.dataset.zoom)));
+    _fitMap();
+  }));
+  // Capture phase: Esc closes the viewer and nothing behind it.
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && _closeMap()) e.stopImmediatePropagation();
+  }, true);
+})();
+
+// One set of views over one scrolling pane. Each view keeps its place,
+// except Events, which opens at its newest line and follows new lines while
+// the reader is at the end. A poll that brings nothing new leaves the page
+// alone.
+function _journalViews({ pane, status, buttons, bodies, view, notes }) {
+  const shown = {};      // what each view last drew, to skip unchanged polls
+  const place = {};      // each view's scroll position
+  let asked = 0;         // numbers each load: loads overlap (a poll while a
+  const drawn = {};      // view opens, or a read slower than the poll), and
+                         // an answer draws unless a newer one for its view
+                         // already has, so the newest wins and a slow answer
+                         // still lands while polls go on
+  const fresh = (v, n) => view === v && n > (drawn[v] || 0);
+  const atEnd = () => pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 40;
+
+  async function loadText(v, n) {
+    const spec = _JOURNAL_TEXT[v];
+    if (!(v in shown)) status.textContent = 'Loading…';
+    const res = await fetch(spec.route, { headers: _authHeaders(), cache: 'no-store' });
+    const md = res.ok ? await res.text() : '';
+    if (!fresh(v, n)) return;
+    drawn[v] = n;
+    status.textContent = res.ok || res.status === 404
+      ? (/^(?![ \t]*#)[ \t]*\S/m.test(md) ? '' : spec.empty)
+      : `Could not load ${v} (${res.status})`;
+    if (md === shown[v]) return;
+    const follow = v === 'events' && (!(v in shown) || atEnd());
+    shown[v] = md;
+    bodies[v].innerHTML = md ? spec.html(md) : '';
+    if (follow) pane.scrollTop = pane.scrollHeight;
+  }
+
+  async function loadMaps(n) {
+    if (!('maps' in shown)) status.textContent = 'Loading…';
+    const res = await fetch('/journal/maps', { headers: _authHeaders(), cache: 'no-store' });
+    const maps = res.ok ? await res.json() : null;
+    if (!fresh('maps', n)) return;
+    drawn.maps = n;
+    if (!maps) { status.textContent = `Could not load maps (${res.status})`; return; }
+    _forgetUnlistedMaps(maps);
+    status.textContent = maps.length ? '' : 'No maps yet.';
+    const key = JSON.stringify(maps);
+    if (key === shown.maps) return;
+    shown.maps = key;
+    const el = bodies.maps;
+    el.innerHTML = _mapsHtml(maps, el);
+    el.querySelectorAll('.map-card').forEach(card =>
+      card.addEventListener('click', () => _openMap(maps[+card.dataset.i])));
+    el.querySelectorAll('details').forEach(d =>
+      d.addEventListener('toggle', () => _loadMapThumbs(el, maps)));
+    _loadMapThumbs(el, maps);
+  }
+
+  async function load() {
+    const v = view, n = ++asked;
+    try {
+      await (v === 'notes' ? notes() : v === 'maps' ? loadMaps(n) : loadText(v, n));
+    } catch (e) {
+      const live = v === 'notes' ? n === asked && view === v : fresh(v, n);
+      if (live) status.textContent = `Network error — ${e.message || e}`;
+    }
+  }
+
+  // Show a view: from the start (or where the reader left it), Events at
+  // its newest line.
+  function show(v) {
+    if (!(v in bodies)) return;
+    if (v !== view) {
+      place[view] = pane.scrollTop;
+      view = v;
+      buttons.forEach(b => b.classList.toggle('active', b.dataset.view === v));
+      Object.keys(bodies).forEach(k => { bodies[k].hidden = k !== v; });
+      status.textContent = '';
+      pane.scrollTop = place[v] || 0;
+    }
+    if (v === 'events') pane.scrollTop = pane.scrollHeight;
+    return load();
+  }
+
+  buttons.forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
+  return { load, show, get view() { return view; } };
+}
+
+// The shared screen's Journal panel: Events, Prices and Maps, never notes.
+// Opens on Events and reads the open view again every 20 s while it stays
+// open, so a line the DM adds shows up without a reload.
+(function _initJournalPanel() {
+  const btn = document.getElementById('journal-btn');
+  const panel = document.getElementById('journal-panel');
+  if (!btn || !panel || document.body.classList.contains('input-only')) return;
+  // Into the editorial rail, above DM Help, like the other action buttons.
+  // Vellum's rail is display:contents, so the fixed button keeps its place.
+  const rail = document.getElementById('ed-rail');
+  const help = document.getElementById('dm-help-btn');
+  if (rail) rail.insertBefore(btn, help && help.parentElement === rail ? help : null);
+  const pane = document.getElementById('journal-body');
+  const bodies = {};
+  pane.querySelectorAll(':scope > [data-view]').forEach(el => { bodies[el.dataset.view] = el; });
+  const views = _journalViews({
+    pane, bodies, view: 'events',
+    status: document.getElementById('journal-status'),
+    buttons: [...panel.querySelectorAll('.jv-view')],
+  });
+  let poll = null;
+  function open() {
+    panel.hidden = false;
+    btn.classList.add('active');
+    views.show('events');
+    clearInterval(poll);
+    poll = setInterval(views.load, 20000);
+  }
+  function close() {
+    panel.hidden = true;
+    btn.classList.remove('active');
+    clearInterval(poll);
+    poll = null;
+  }
+  btn.addEventListener('click', () => (panel.hidden ? open() : close()));
+  document.getElementById('journal-close').addEventListener('click', close);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden) close(); });
+})();
+
+// The phone's Journal tab: the character's own notes first, then the journal's
+// Events, Prices and Maps, in one scrolling pane. _setActiveTab() reads the
+// open view and polls it while the tab is open.
+const _phoneJournal = (() => {
+  const pane = document.getElementById('notes-pane');
+  const bodies = {};
+  pane.querySelectorAll('#np-body > [data-view]').forEach(el => { bodies[el.dataset.view] = el; });
+  return _journalViews({
+    pane, bodies, view: 'notes', notes: _loadPhoneNotes,
+    status: document.getElementById('np-status'),
+    buttons: [...pane.querySelectorAll('.np-view')],
+  });
+})();
 
 // ── Character sheet pane (Sheet tab) ─────────────────────────────────────
 // The character file as the tab last read it (null when there is none) and

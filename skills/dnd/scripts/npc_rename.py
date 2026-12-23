@@ -7,8 +7,10 @@ Updates every file the name appears in, atomically, with backup-first safety:
     Quests, Recent Events, Faction Moves, DM Notes)
   - continuity-archive.md (the archived session summaries)
   - session-log.md (current sessions)
+  - journal/*.md: the events, the prices and the players' notes (a PC's
+    own notes file moves too). Every journal file is player-visible, so
+    the plan and the prompt list those apart, with a warning.
   - characters/<slug>.md (renames file too if PC) + global roster mirror
-  - journal/*-notes.md, the players' notes (a PC's own notes file moves too)
   - graph.json (renames node by name; edges preserved — they reference IDs)
 
 session-log-archive.md is left untouched by default (historical accuracy)
@@ -176,6 +178,14 @@ def _is_link(path: pathlib.Path) -> bool:
     return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) in _LINK_REPARSE_TAGS
 
 
+def _is_journal_file(camp_dir: pathlib.Path, f: pathlib.Path) -> bool:
+    """A Markdown file directly in journal/, whatever the case of its name.
+
+    Every one is player-visible (the events, the prices, each player's
+    notes), so a rename there is a change the players see."""
+    return f.parent == camp_dir / "journal" and f.suffix.lower() == ".md"
+
+
 def _files_to_scan(camp_dir: pathlib.Path,
                    include_archive: bool) -> list[pathlib.Path]:
     out = []
@@ -183,12 +193,15 @@ def _files_to_scan(camp_dir: pathlib.Path,
         f = camp_dir / name
         if f.exists():
             out.append(f)
-    # The players' notes (journal/<name>-notes.md), one file per character.
-    # Like the display, follow no link there: it could lead anywhere.
+    # journal/ holds events.md, prices.md and one notes file per character,
+    # whose names vary with the party, so the folder is listed rather than
+    # named. Like the display, follow no link there: it could lead anywhere.
+    # The suffix is compared in any case: a disk that ignores case serves
+    # Events.MD as events.md.
     journal = camp_dir / "journal"
     if journal.is_dir() and not _is_link(journal):
-        out.extend(sorted(f for f in journal.glob("*-notes.md")
-                          if f.is_file() and not _is_link(f)))
+        out.extend(sorted(f for f in journal.iterdir()
+                          if _is_journal_file(camp_dir, f) and f.is_file() and not _is_link(f)))
     if include_archive:
         for name in _TEXT_FILES_OPTIONAL:
             f = camp_dir / name
@@ -384,6 +397,15 @@ def _print_notes_plan(src, dst, kept, indent: str) -> None:
         print(f"{indent}journal/{src.name} → journal/{dst.name}")
 
 
+def _print_hits(label: str, matches) -> None:
+    print(f"  {label}: {len(matches)} matches")
+    for ln, line in matches[:3]:
+        preview = line if len(line) <= 120 else line[:117] + "..."
+        print(f"    L{ln}: {preview}")
+    if len(matches) > 3:
+        print(f"    ... and {len(matches) - 3} more")
+
+
 def _read_session_count(camp_dir: pathlib.Path) -> int:
     state = camp_dir / "state.md"
     if not state.exists():
@@ -452,13 +474,17 @@ def main() -> int:
     print(f"\n=== rename plan: '{args.old}' → '{new_name}' in {camp_dir.name} ===")
     print(f"  files affected : {len(hits)}")
     print(f"  total matches  : {total_lines}\n")
+    seen = [f for f in hits if _is_journal_file(camp_dir, f)]
     for f, matches in hits.items():
-        print(f"  {f.name}: {len(matches)} matches")
-        for ln, line in matches[:3]:
-            preview = line if len(line) <= 120 else line[:117] + "..."
-            print(f"    L{ln}: {preview}")
-        if len(matches) > 3:
-            print(f"    ... and {len(matches) - 3} more")
+        if f not in seen:
+            _print_hits(f.name, matches)
+    seen_names = ", ".join(f"journal/{f.name}" for f in seen)
+    if seen:
+        print("\n  The players read these in the Journal:")
+        for f in seen:
+            _print_hits(f"journal/{f.name}", hits[f])
+        print(f"  WARNING: the players will see the new name in {seen_names}. "
+              f"A name the party learns is a new event, not a rename.")
     # Graph rename preview
     g = camp_dir / "graph.json"
     if g.exists():
@@ -485,7 +511,10 @@ def main() -> int:
         return 0
 
     if not args.yes:
-        if not _confirm("\nApply rename (with backup)?"):
+        prompt = "\nApply rename (with backup)?"
+        if seen:
+            prompt += f" The players will see it in {seen_names}."
+        if not _confirm(prompt):
             print("  cancelled.")
             return 1
 
