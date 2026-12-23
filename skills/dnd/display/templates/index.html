@@ -3954,6 +3954,58 @@
     body:not(.input-only) #audio-controls .ts-btn { font-size: 18px; }
   }
 </style>
+<style id="sheet-union">
+  /* The phone's Sheet tab shows the structured sheet above the file. Its
+     attacks table takes the pane's markdown table cells there; smaller ones
+     keep all five columns on the screen. */
+  body.input-only #cp-body .sm-attacks-table { font-size: 12px; }
+  body.input-only #cp-body .sm-attacks-table :is(th, td) { padding: 4px 5px; }
+
+  /* Colours on the Sheet tab, for the sheet and the file alike, each at
+     least 4.5:1 against the panel behind them. The modal's colours are tuned
+     for its own panel and stay there. The panel is dark in every skin and
+     theme but Vellum's light one, which swaps these for ink. In the dark the
+     file keeps the colours it always had. */
+  body.input-only #cp-body {
+    --cp-ink: #f4e2a8;             /* values, top headings, bold */
+    --cp-head: #ffd98a;            /* the file's section headings */
+    --cp-sub: #d8c694;
+    --cp-text: #c2b48a;            /* running text */
+    --cp-quiet: #b8a26a;           /* labels, notes, italics */
+    --cp-gold: rgb(212, 174, 92);  /* the sheet's names and section titles */
+    --cp-violet: rgb(182, 156, 232);
+    color: var(--cp-sub);          /* what inherits: list items, bare text */
+  }
+  :root[data-theme="light"]:not([data-skin]) body.input-only #cp-body {
+    --cp-ink: rgb(35, 22, 8); --cp-head: rgb(110, 72, 12); --cp-sub: rgb(80, 55, 15);
+    --cp-text: rgb(55, 40, 22); --cp-quiet: rgb(90, 65, 30); --cp-gold: rgb(110, 72, 12);
+    --cp-violet: rgb(95, 60, 150);
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme]):not([data-skin]) body.input-only #cp-body {
+      --cp-ink: rgb(35, 22, 8); --cp-head: rgb(110, 72, 12); --cp-sub: rgb(80, 55, 15);
+      --cp-text: rgb(55, 40, 22); --cp-quiet: rgb(90, 65, 30); --cp-gold: rgb(110, 72, 12);
+      --cp-violet: rgb(95, 60, 150);
+    }
+  }
+  body.input-only #cp-body :is(h1, strong, th) { color: var(--cp-ink); }
+  body.input-only #cp-body h2 { color: var(--cp-head); }
+  body.input-only #cp-body h3 { color: var(--cp-sub); }
+  body.input-only #cp-body :is(p, td) { color: var(--cp-text); }
+  body.input-only #cp-body :is(em, blockquote) { color: var(--cp-quiet); }
+  body.input-only #cp-body :is(.sm-stat-val, .sm-ab-score, .sm-attacks-table td.atk-name) { color: var(--cp-ink); }
+  body.input-only #cp-body :is(.sm-name, .sm-section-title, .sm-feature-name, .sm-rel-name) { color: var(--cp-gold); }
+  body.input-only #cp-body :is(.sm-identity, .sm-spell-tag, .sm-feature-text, .sm-inventory-list li, .sm-rel-note) {
+    color: var(--cp-text);
+  }
+  body.input-only #cp-body :is(.sm-stat-label, .sm-xp, .sm-ab-name, .sm-ab-mod, .sm-attacks-table th,
+      .sm-attacks-table td.atk-notes, .sm-spell-meta, .sm-sub-label.prepared-label, .sm-spell-lvl) {
+    color: var(--cp-quiet); opacity: 1;
+  }
+  body.input-only #cp-body :is(.sm-sub-label.cantrip-label, .sm-spell-tag.cantrip, .sm-rel-role) {
+    color: var(--cp-violet);
+  }
+</style>
 <style id="journal-views">
   /* Journal views: Events, Prices and Maps, in the shared screen's Journal
      panel and beside the notes on a phone's Journal tab. Colours are variables,
@@ -6415,7 +6467,6 @@ function openSheet(name) {
     return;
   }
   const content = document.getElementById('sheet-content');
-  content.innerHTML = '';
 
   // Class icon in sheet panel top-right (clean up previous if any)
   const panel = document.getElementById('sheet-panel');
@@ -6429,6 +6480,18 @@ function openSheet(name) {
     ico.onerror = () => ico.remove();   // no broken-image box if the icon 404s
     panel.appendChild(ico);
   }
+
+  _fillSheet(p, content);
+  document.getElementById('sheet-modal').classList.add('open');
+  document.getElementById('sheet-panel').scrollTop = 0;
+}
+
+// The structured sheet from the stats push, built into `content`: the shared
+// screen's modal and the phone's Sheet tab both show it. `forPlayer` (the
+// phone) leaves out the notices meant for the DM.
+function _fillSheet(p, content, forPlayer = false) {
+  content.innerHTML = '';
+  content.dataset.playerName = p.name;   // whose level an SRD lookup from here uses
 
   // Header
   const nameEl = document.createElement('div');
@@ -6464,7 +6527,7 @@ function openSheet(name) {
   stripData.forEach(([label, val]) => {
     const cell = document.createElement('div');
     cell.className = 'sm-stat-cell';
-    cell.innerHTML = `<span class="sm-stat-label">${label}</span><span class="sm-stat-val">${val}</span>`;
+    cell.innerHTML = `<span class="sm-stat-label">${label}</span><span class="sm-stat-val">${_escHtml(val)}</span>`;
     strip.appendChild(cell);
   });
   content.appendChild(strip);
@@ -6490,8 +6553,8 @@ function openSheet(name) {
       const cell = document.createElement('div');
       cell.className = 'sm-ab-cell';
       cell.innerHTML = `<div class="sm-ab-name">${key.toUpperCase()}</div>
-        <div class="sm-ab-score">${d.score ?? '—'}</div>
-        <div class="sm-ab-mod">${d.mod ?? '—'}</div>`;
+        <div class="sm-ab-score">${_escHtml(d.score ?? '—')}</div>
+        <div class="sm-ab-mod">${_escHtml(d.mod ?? '—')}</div>`;
       grid.appendChild(cell);
     });
     content.appendChild(grid);
@@ -6500,7 +6563,7 @@ function openSheet(name) {
   const sheet = p.sheet || {};
 
   // Show friendly notice when sheet data hasn't been pushed yet
-  if (!p.sheet) {
+  if (!p.sheet && !forPlayer) {
     const noData = document.createElement('div');
     noData.className = 'sm-no-data';
     noData.textContent = 'Full sheet not loaded — run /dnd load to restore.';
@@ -6528,8 +6591,8 @@ function openSheet(name) {
       if (a.name) { nameCell.dataset.srdName = a.name; nameCell.dataset.srdCategory = 'item'; }
       tr.appendChild(nameCell);
       tr.insertAdjacentHTML('beforeend',
-        `<td>${a.bonus||'—'}</td><td>${a.damage||'—'}</td>
-         <td>${a.type||'—'}</td><td class="atk-notes">${a.notes||''}</td>`);
+        `<td>${_escHtml(a.bonus||'—')}</td><td>${_escHtml(a.damage||'—')}</td>
+         <td>${_escHtml(a.type||'—')}</td><td class="atk-notes">${_escHtml(a.notes||'')}</td>`);
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
@@ -6679,16 +6742,25 @@ function openSheet(name) {
   }
 
   // No sheet data hint
-  if (!sheet.attacks && !sheet.spells && !sheet.features && !sheet.inventory) {
+  if (!sheet.attacks && !sheet.spells && !sheet.features && !sheet.inventory && !forPlayer) {
     content.appendChild(_smDivider());
     const noData = document.createElement('div');
     noData.className = 'sm-no-data';
     noData.textContent = 'Full sheet not loaded — include "sheet" in the player object when pushing stats on /dnd load';
     content.appendChild(noData);
   }
+}
 
-  document.getElementById('sheet-modal').classList.add('open');
-  document.getElementById('sheet-panel').scrollTop = 0;
+// The character file's markdown as the last section of a structured sheet.
+function _appendFileSection(content, md) {
+  content.appendChild(_smDivider());
+  const title = document.createElement('div');
+  title.className = 'sm-section-title';
+  title.textContent = 'Character file';
+  content.appendChild(title);
+  const wrap = document.createElement('div');
+  wrap.innerHTML = _renderMarkdown(md);
+  content.appendChild(wrap);
 }
 
 function closeSheet() {
@@ -6800,12 +6872,14 @@ document.getElementById('srd-modal').addEventListener('click', e => {
   if (e.target === document.getElementById('srd-modal')) closeSrdModal();
 });
 
-// Delegate clicks from sheet-content to SRD modal
-document.getElementById('sheet-content').addEventListener('click', e => {
+// Delegate clicks on the structured sheet to the SRD modal: in the shared
+// screen's sheet modal and on the phone's Sheet tab.
+function _onSheetSrdClick(e) {
   const el = e.target.closest('[data-srd-name]');
   if (!el) return;
   e.stopPropagation();
-  const pd = _openSheetName && _playerData[_openSheetName];
+  const owner = el.closest('[data-player-name]');
+  const pd = owner && _playerData[owner.dataset.playerName];
   // Prefer explicit level field; fall back to trailing number in class string ("Rogue 3" → 3)
   let level = pd ? (pd.level || null) : null;
   if (!level && pd && pd.class) {
@@ -6816,7 +6890,9 @@ document.getElementById('sheet-content').addEventListener('click', e => {
     ? { name: el.dataset.srdName, level: el.dataset.spellLevel, desc: el.dataset.spellDesc }
     : undefined;
   openSrdModal(el.dataset.srdName, el.dataset.srdCategory || '', level, custom);
-});
+}
+document.getElementById('sheet-content').addEventListener('click', _onSheetSrdClick);
+document.getElementById('cp-body').addEventListener('click', _onSheetSrdClick);
 
 // Delegated listener — catches clicks on any .sb-player card even after DOM rebuilds
 document.getElementById('sidebar').addEventListener('click', function(e) {
@@ -7050,6 +7126,20 @@ function updateStats(stats) {
         el.innerHTML = `<img src="${iconSrc}" class="sb-turn-icon" alt="">${name}`;
         list.appendChild(el);
       });
+    }
+  }
+
+  // Last, and guarded: a phone's open Sheet tab shows the push at once, with
+  // the file it has for that name, even while the file is being read again.
+  // A sheet it can't draw shows the file alone; with no file either, the old
+  // sheet goes and the player is told. The rest of the push still lands.
+  const tabs = document.getElementById('input-body');
+  if (tabs && tabs.dataset.activeTab === 'character' && document.body.classList.contains('input-only')) {
+    try {
+      if (!_drawSheetTab()) _emptySheetTab();
+      else if (!_sheetLoading) document.getElementById('cp-status').textContent = '';
+    } catch (e) {
+      console.warn('Sheet tab: could not draw the pushed sheet', e);
     }
   }
 }
@@ -9658,32 +9748,97 @@ const _phoneJournal = (() => {
 })();
 
 // ── Character sheet pane (Sheet tab) ─────────────────────────────────────
+// The character file as the tab last read it (null when there is none) and
+// the name it was read for, in lower case: a push shows it only under that
+// name. Read again each time the tab opens.
+let _sheetFile = null;
+let _sheetFileFor = null;
+let _sheetAsked = 0;          // numbers each load: only the newest one may draw
+let _sheetLoading = false;    // the newest load is still reading the file
 async function _loadCharacterSheet() {
   const status = document.getElementById('cp-status');
   const bodyEl = document.getElementById('cp-body');
   if (!status || !bodyEl) return;
   const ch = _phoneCharacter();
   if (!ch) {
+    ++_sheetAsked;            // no load in flight may draw now
+    _sheetLoading = false;
     status.textContent = 'No character bound — open with ?char=<Name>';
     bodyEl.innerHTML = '';
     return;
   }
   status.textContent = `Loading ${ch}…`;
+  const asked = ++_sheetAsked;
+  _sheetLoading = true;
+  // At once, what the tab has for this name (its pushed sheet, and its file
+  // if read before), never another name's.
+  if (!_drawSheetTab()) bodyEl.innerHTML = '';
   try {
     const res = await fetch(`/character/${encodeURIComponent(ch)}`, {
       headers: _authHeaders(),
     });
-    if (!res.ok) {
+    const md = res.ok ? await res.text() : null;
+    if (asked !== _sheetAsked) return;   // a newer load (another name, say) owns the tab
+    _sheetLoading = false;
+    [_sheetFile, _sheetFileFor] = [md, ch.toLowerCase()];
+    if (!_drawSheetTab()) {
       status.textContent = `Could not load sheet (${res.status})`;
       bodyEl.innerHTML = '';
       return;
     }
-    const md = await res.text();
-    bodyEl.innerHTML = _renderMarkdown(md);
     status.textContent = '';
   } catch (e) {
+    if (asked !== _sheetAsked) return;
+    _sheetLoading = false;
+    // No file this time: the pushed sheet still shows, and follows pushes.
+    [_sheetFile, _sheetFileFor] = [null, ch.toLowerCase()];
+    if (_drawSheetTab()) { status.textContent = ''; return; }
     status.textContent = `Network error — ${e.message || e}`;
     bodyEl.innerHTML = '';
+  }
+}
+
+// The Sheet tab: the structured sheet from the stats push first, the file
+// under it; either one alone is shown as it is. A ?char= link may be typed
+// in any case. False when there is neither.
+function _drawSheetTab() {
+  const ch = (_phoneCharacter() || '').toLowerCase();
+  const key = Object.keys(_playerData).find(k => k.toLowerCase() === ch);
+  const sheet = key ? _pushedSheet(_playerData[key]) : null;
+  const md = _sheetFileFor === ch ? _sheetFile : null;
+  if (!sheet && md == null) return false;
+  const bodyEl = document.getElementById('cp-body');
+  if (sheet) {
+    if (md != null) _appendFileSection(sheet, md);
+    bodyEl.replaceChildren(sheet);
+  } else {
+    bodyEl.innerHTML = _renderMarkdown(md);
+  }
+  return true;
+}
+
+// A push left the tab nothing to draw for its name (the character left the
+// party, or a sheet it can't draw came with no file): no other sheet stays,
+// and the player reads why. "Loading <name>…" stays until the file answers.
+function _emptySheetTab() {
+  const ch = _phoneCharacter();
+  document.getElementById('cp-body').innerHTML = '';
+  if (_sheetLoading) return;
+  document.getElementById('cp-status').textContent = ch
+    ? `${ch}'s sheet isn't on the display right now`
+    : 'No character bound — open with ?char=<Name>';
+}
+
+// The pushed sheet for the Sheet tab, or null when a malformed push can't be
+// drawn: the tab then shows the file alone, as before any push.
+function _pushedSheet(p) {
+  const sheet = document.createElement('div');
+  try {
+    _fillSheet(p, sheet, true);
+    return sheet;
+  } catch (e) {
+    console.warn('Sheet tab: could not draw the pushed sheet', e);
+    return null;
   }
 }
 

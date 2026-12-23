@@ -11,6 +11,14 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
 ## [Unreleased]
 
 ### Added
+- **A phone's Sheet tab shows the pushed sheet with the character file.** The tab showed only the character file,
+  while the stats, attacks, spells and inventory pushed for that character lived in the shared screen's sheet
+  modal. It now shows the pushed sheet first and the file (`characters/<name>.md`) under it, redrawn on each stats
+  push while it is open; either one shows alone when the other is missing. A spell, feature or item tapped there
+  opens its SRD entry at the character's level, as in the modal, a `?char=` link finds the character in any case,
+  and the modal's notices for the DM stay off the phone. The tab's colours read clearly in every skin and theme.
+  The shared screen's modal still shows the pushed sheet only. In both, a pushed value shows as text, never as
+  markup.
 - **The journal's Events, Prices and Maps.** The shared screen gets a **Journal** panel (❦ beside DM Help; in the
   editorial rail) with three views, and each phone's Notes tab becomes its **Journal** tab, with the same three
   beside the notes: **Events**, `journal/events.md` as one item per line, opening at the newest; **Prices**,
