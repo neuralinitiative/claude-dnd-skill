@@ -450,14 +450,21 @@ def _check_auto_trigger() -> None:
             return
         char_names = list(_staged.keys())
         # Each move with the rolls its phone sent with it, rolls first.
-        lines      = [line for c, e in _staged.items()
-                      for line in _roll_lines(c, e.get("rolls", [])) + [f'[{c}]: {e["text"]}']]
+        fired      = [(c, _roll_texts(c, e.get("rolls", [])), e["text"]) for c, e in _staged.items()]
+        lines      = [line for c, rolls, text in fired
+                      for line in [f"[{c}] (roll): {r}" for r in rolls] + [f"[{c}]: {text}"]]
         _staged.clear()
 
     try:
         _queue_append("\n".join(lines))
     except Exception:
         char_names = []
+    else:
+        # Each move as it went to the DM, after the rolls held for it.
+        for c, rolls, text in fired:
+            for r in rolls:
+                _game_log(f"{c} (roll)", r)
+            _game_log(c, text)
 
     if char_names:
         with _queue_status_lock:
@@ -1058,6 +1065,30 @@ _text_log_lock = threading.Lock()
 #      events into a shared file that bleeds across campaigns.
 _tail_buffer: deque = deque(maxlen=30)
 _tail_lock   = threading.Lock()
+# One tail write at a time, so the newest lines are written last; and one
+# campaign switch at a time. A line on its way to the screens takes neither.
+_tail_write_lock      = threading.Lock()
+_campaign_switch_lock = threading.Lock()
+
+
+def _active_campaign_name() -> Optional[str]:
+    # A .campaign that can't be read or isn't UTF-8 is no campaign, so the
+    # next --set-campaign replaces it.
+    try:
+        return open(CAMP_FILE, encoding="utf-8").read().strip() or None
+    except (OSError, ValueError):
+        return None
+
+
+def _tail_file_for(camp: str) -> "str | None":
+    """Campaign `camp`'s tail path, or None for no campaign. Finding the folder
+    can copy a legacy campaign, so it is never done under the feed locks."""
+    try:
+        if camp:
+            return str(_find_campaign(camp) / "session_tail.json")
+    except Exception:
+        pass
+    return None
 
 
 def _get_tail_file() -> "str | None":
@@ -1067,29 +1098,20 @@ def _get_tail_file() -> "str | None":
     fallback caused tail bleed across campaigns and made the wipe-on-load bug
     much harder to diagnose. The new contract: campaign-specific or nothing.
     """
-    try:
-        camp = open(CAMP_FILE, encoding="utf-8").read().strip()
-        if camp:
-            return str(_find_campaign(camp) / "session_tail.json")
-    except Exception:
-        pass
-    return None
+    return _tail_file_for(_active_campaign_name() or "")
 
 
-def _persist_tail() -> None:
-    """Write _tail_buffer to disk. Refuses to overwrite content with empty.
+def _write_tail(path: "str | None", data: list) -> None:
+    """Write tail lines to `path`. Refuses to overwrite content with empty.
 
     Atomic-write guarantee: writes to <path>.tmp then renames, so observers
     (the next /dnd load reading the file) never see a partial or zero-byte
-    state.
+    state. Called with _tail_write_lock held.
     """
-    path = _get_tail_file()
     if not path:
         # No active campaign — keep the buffer in memory, skip disk.
         return
     try:
-        with _tail_lock:
-            data = list(_tail_buffer)
         # Skip-on-empty guard: never blank a file that currently has content.
         if not data and os.path.exists(path):
             try:
@@ -1112,6 +1134,73 @@ def _persist_tail() -> None:
         print(f"_persist_tail: write failed: {e}", file=sys.stderr)
 
 
+def _persist_tail() -> None:
+    """Write _tail_buffer to the active campaign's tail file."""
+    with _tail_write_lock:
+        with _tail_lock:
+            # The campaign and its lines together: a switch can't fall between.
+            camp = _active_campaign_name() or ""
+            data = list(_tail_buffer)
+        _write_tail(_tail_file_for(camp), data)
+
+
+def _same_campaign(a: str, b: str) -> bool:
+    """Whether two campaign names lead to one folder. On a case-insensitive
+    disk "Demo" is "demo", and a link can name a campaign's folder."""
+    if a == b:
+        return True
+    if not (a and b):
+        return False
+    try:
+        pa, pb = _find_campaign(a), _find_campaign(b)
+        sa, sb = os.stat(pa), os.stat(pb)
+        if sa.st_ino and sb.st_ino:
+            return os.path.samestat(sa, sb)
+        # Some SMB and FAT volumes give every file inode 0: compare the paths.
+        return os.path.normcase(os.path.realpath(pa)) == os.path.normcase(os.path.realpath(pb))
+    except (OSError, ValueError):
+        return False
+
+
+def _tail_on_disk(camp: str) -> list:
+    """Campaign `camp`'s saved tail: its last 30 entries stamped with its
+    folder or not stamped, [] when there are none. Reads files, so it is never
+    called under the feed locks."""
+    path = _tail_file_for(camp)
+    if not path:
+        return []
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return []  # No file yet
+    except (OSError, json.JSONDecodeError) as e:
+        print(f"_load_tail: read failed for {path}: {e}", file=sys.stderr)
+        return []
+    if not isinstance(data, list):
+        print(f"_load_tail: file content is not a list — leaving buffer alone",
+              file=sys.stderr)
+        return []
+
+    candidate: list = []
+    same: dict = {}   # stamp -> whether it names this campaign's folder
+    for item in data[-30:]:
+        if not isinstance(item, dict):
+            continue
+        item_camp = item.get("_camp", "")
+        if not isinstance(item_camp, str):
+            continue   # a malformed stamp: never let it stop the display starting
+        # If the entry stamps a different campaign, skip it. Entries with no
+        # stamp are kept (legacy data + tolerance).
+        if item_camp:
+            if item_camp not in same:
+                same[item_camp] = _same_campaign(item_camp, camp)
+            if not same[item_camp]:
+                continue
+        candidate.append(item)
+    return candidate
+
+
 def _load_tail() -> None:
     """Load tail from disk into the buffer. NON-DESTRUCTIVE on empty/mismatch.
 
@@ -1123,47 +1212,79 @@ def _load_tail() -> None:
     place if at least one entry survived filtering. If nothing survives, the
     in-memory buffer is left alone — preserves whatever was already loaded.
     """
-    path = _get_tail_file()
-    if not path:
-        return
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except FileNotFoundError:
-        return  # No file yet — keep in-memory state
-    except (OSError, json.JSONDecodeError) as e:
-        print(f"_load_tail: read failed for {path}: {e}", file=sys.stderr)
-        return
-    if not isinstance(data, list):
-        print(f"_load_tail: file content is not a list — leaving buffer alone",
-              file=sys.stderr)
-        return
-
-    try:
-        current_camp = open(CAMP_FILE, encoding="utf-8").read().strip()
-    except Exception:
-        current_camp = ""
-
-    candidate: list = []
-    for item in data[-30:]:
-        if not isinstance(item, dict):
-            continue
-        item_camp = item.get("_camp", "")
-        # If we know the campaign and the entry stamps a different campaign,
-        # skip it. Entries with no stamp are kept (legacy data + tolerance).
-        if current_camp and item_camp and item_camp != current_camp:
-            continue
-        candidate.append(item)
-
+    candidate = _tail_on_disk(_active_campaign_name() or "")
     if not candidate:
         # Loaded data filtered down to nothing. DO NOT replace the buffer —
         # this is the wipe-bug guard.
         return
-
     with _tail_lock:
         _tail_buffer.clear()
-        for item in candidate:
-            _tail_buffer.append(item)
+        _tail_buffer.extend(candidate)
+
+
+# On Windows os.replace fails while another handle has .campaign open (a
+# reader such as /health or the narrator voice): tried this many times, 150 ms
+# of waiting at most, before .campaign is written in place.
+_CAMP_REPLACE_TRIES = 5
+
+
+def _put_campaign_file(tmp: str, name: str) -> None:
+    """Move the temp file `tmp` (holding `name`) onto .campaign, or write it
+    in place when a reader holds .campaign open throughout, and say so."""
+    for attempt in range(_CAMP_REPLACE_TRIES):
+        try:
+            os.replace(tmp, CAMP_FILE)
+            return
+        except PermissionError as e:
+            held = e
+            if attempt + 1 < _CAMP_REPLACE_TRIES:
+                _time.sleep(0.01 * 2 ** attempt)
+    with open(CAMP_FILE, "w", encoding="utf-8") as f:
+        f.write(name)
+    print(f"[campaign] could not replace {CAMP_FILE} ({held}); wrote it in place",
+          file=sys.stderr)
+
+
+def _switch_campaign(new_camp: str) -> None:
+    """Make `new_camp` the active campaign, with its own session tail.
+
+    A line reads the campaign once, under the feed locks (_append_log), so the
+    switch takes them too, in the same order: each line goes wholly to the
+    campaign before the switch or wholly to the one after. Folders are found,
+    the new tail read and .campaign's replacement written before, outside
+    those locks; the old campaign's last lines are written to its tail after.
+    A write that fails changes nothing and says so: .campaign is replaced, not
+    rewritten in place, so no reader sees it empty (see _put_campaign_file).
+    """
+    with _campaign_switch_lock:
+        old_camp = _active_campaign_name() or ""
+        changed = not _same_campaign(new_camp, old_camp)
+        new_tail = _tail_on_disk(new_camp) if changed else []
+        old_path = _tail_file_for(old_camp) if changed else None
+        tmp = CAMP_FILE + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(new_camp)
+            with _tail_write_lock:
+                with _text_log_lock, _tail_lock:
+                    _put_campaign_file(tmp, new_camp)
+                    old_lines = list(_tail_buffer)
+                    if changed:
+                        # Another campaign's lines must not go into this one's
+                        # tail, nor its own be lost when it has none yet.
+                        _tail_buffer.clear()
+                        _tail_buffer.extend(new_tail)
+                # A line said before the switch may not have been written yet.
+                if changed and old_path:
+                    _write_tail(old_path, old_lines)
+        except Exception as e:
+            print(f"[campaign] could not switch to {new_camp!r}: {e}", file=sys.stderr)
+            raise
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 _load_tail()
@@ -1212,15 +1333,23 @@ def _load_log() -> None:
 _load_log()
 
 
-def _append_log(entry: dict, payload: dict, tail: bool = True) -> None:
+def _append_log(entry: dict, payload: dict, tail: bool = True) -> str:
     """Add one line to the replay log and the session tail with its id, and
     send its live message (`payload`, same id) to every open page. Sent under
     the log lock, so lines go out in id order and none lands both in a
     connecting page's replay and in its live queue (see /stream).
     `tail=False` keeps it out of the session tail, which /dnd load replays
-    through send.py: for feed cards that are not part of the story."""
+    through send.py: for feed cards that are not part of the story.
+
+    Returns the active campaign, read once under the log lock, which a
+    campaign switch holds too: the line's tail stamp, its tail and (passed to
+    _game_log) its game log are all that campaign's."""
     global _last_log_id
     with _text_log_lock:
+        camp = _active_campaign_name() or ""
+        if tail and camp:
+            # Stamped, so another campaign never takes it into its tail.
+            entry["_camp"] = camp
         now = int(_time.time() * 1000)
         _last_log_id = max(now, _last_log_id + 1)
         entry["id"] = payload["id"] = _last_log_id
@@ -1230,6 +1359,7 @@ def _append_log(entry: dict, payload: dict, tail: bool = True) -> None:
             with _tail_lock:   # in id order too: /dnd load replays the tail
                 _tail_buffer.append(entry)
         _broadcast(payload)
+    return camp
 
 
 # ─── Character / combat stats ─────────────────────────────────────────────────
@@ -1570,18 +1700,24 @@ def chunk():
     elif is_tutor:
         log_entry["tutor"] = True
 
-    # Stamp campaign on tail entries to prevent bleed when switching campaigns
-    try:
-        _camp_stamp = open(CAMP_FILE, encoding="utf-8").read().strip()
-        if _camp_stamp:
-            log_entry["_camp"] = _camp_stamp
-    except Exception:
-        pass
-
-    _append_log(log_entry, payload)
+    camp = _append_log(log_entry, payload)   # stamped with its campaign there
 
     _persist_log()
     _persist_tail()
+    # A replay (the session tail at /dnd load) was logged when it was first said.
+    if data.get("replay"):
+        pass
+    elif is_action or is_player:
+        # The DM's version of a move, as the screen showed it: for a move typed
+        # at the terminal, all the display ever sees of it.
+        who = str(data["action"] if is_action else data["player"]).strip()
+        _game_log(f"{who} (DM's echo)", cleaned, camp)
+    elif is_npc:
+        _game_log(str(data["npc"]).strip()[:80], cleaned, camp)
+    elif is_dice:
+        _game_log("DM (roll)", cleaned, camp)
+    elif not is_tutor:
+        _game_log("Narration", cleaned, camp)
     return "", 204
 
 
@@ -1838,9 +1974,7 @@ def stats():
     # display replay at /dnd load shows the correct campaign's last session.
     if "campaign" in data:
         try:
-            with open(CAMP_FILE, "w", encoding="utf-8") as f:
-                f.write(str(data["campaign"]).strip())
-            _load_tail()
+            _switch_campaign(str(data["campaign"]).strip())
         except Exception:
             pass
         # Resolve and stash the ruleset for this campaign so the sidebar badge
@@ -2015,18 +2149,146 @@ def roll_pref():
     return {"ok": True, "character": char, "mode": mode}, 200
 
 
+# ─── Game log (<campaign>/transcripts/session-<N>.md) ────────────────────────
+# Every narration, NPC line, roll and player move as it was sent, so the exact
+# words survive compaction and summaries. N is the Session count in state.md's
+# header, so a new session starts a new file with nothing to rename.
+
+# Fails closed. Only `## Session Flags` counts (a line in DM Notes doesn't
+# turn it on); there, the last line that mentions game_log or game-log, in any
+# case, other than a template hint `*(...)*`, decides, and only `game_log: on`
+# (or game-log; a bullet before or a note after allowed) is on: any other
+# line means off.
+_SESSION_FLAGS_PAT = re.compile(r"^## Session Flags\b.*?$(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
+_FLAG_HINT_PAT = re.compile(r"^\s*\*\(.*\)\*\s*$")
+_GAME_LOG_NAME_PAT = re.compile(r"game[_-]log", re.IGNORECASE)
+_GAME_LOG_ON_PAT = re.compile(r"^\s*(?:[-*+]\s+)?game[_-]log:[ \t]*on(?:\s|$)", re.IGNORECASE)
+_SESSION_COUNT_PAT = re.compile(r"\*\*Session count:\*\*\s*(\d+)")
+# send.py posts a long body as several /chunks, back to back: a piece from the
+# same speaker within this many seconds continues the entry before it. The
+# window slides (measured from the last piece), since a narration streamed in
+# many pieces is one entry however long it runs.
+_GAME_LOG_MERGE_SECS = 2.0
+_GAME_LOG_MARKUP = re.compile(r"[*_`#\[\]<>|\\]")
+_game_log_lock = threading.Lock()
+_game_log_last: dict = {"path": None, "speaker": None, "ts": 0.0}
+
+
+def _game_log_campaign_ok(name: str) -> bool:
+    """True for a .campaign name that is one folder under campaigns/.
+
+    The file is writable from the LAN (push_stats.py --set-campaign), and the
+    log writes where the name leads: no separator, `..`, drive or dots-only.
+    """
+    return not (re.search(r"[/\\]", name) or ".." in name or not name.strip(".")
+                or re.match(r"[A-Za-z]:", name))
+
+
+def _game_log_parse(state: str) -> Optional[int]:
+    """The session number if this state.md turns the log on, else None."""
+    flags = _SESSION_FLAGS_PAT.search(state)
+    lines = [line for line in (flags.group(1).splitlines() if flags else [])
+             if _GAME_LOG_NAME_PAT.search(line) and not _FLAG_HINT_PAT.match(line)]
+    if not lines or not _GAME_LOG_ON_PAT.match(lines[-1]):
+        return None
+    m = _SESSION_COUNT_PAT.search(state)
+    return int(m.group(1)) if m else 0
+
+
+# state.md is parsed again only when it changes: the result is kept by the
+# file's mtime, ctime, size and inode (a rewrite that restores the mtime still
+# changes the ctime), unless it was written within the last couple of seconds,
+# when a same-size edit could still share its mtime.
+_GAME_LOG_RACY_SECS = 2.0
+_game_log_parsed: dict = {}
+
+
+def _game_log_session(path) -> Optional[int]:
+    """The session to log this line under, or None for no log.
+
+    No state.md is no log, quietly, at the cost of one stat. A read that fails,
+    comes back empty or shorter than the file (a rewrite in progress) is tried
+    once more; failing twice skips the line (fails closed) and says so.
+    """
+    problem = None
+    for attempt in (1, 2):
+        try:
+            st = path.stat()
+            key = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+            kept = _game_log_parsed.get(path)
+            if kept is not None and kept[0] == key:
+                return kept[1]
+            data = path.read_bytes()
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as e:
+            problem = e
+        else:
+            if data and len(data) == st.st_size:
+                n = _game_log_parse(data.decode("utf-8", errors="replace"))
+                if _time.time() - st.st_mtime > _GAME_LOG_RACY_SECS:
+                    _game_log_parsed[path] = (key, n)
+                return n
+            problem = "it is empty" if not data else "it changed while it was read"
+        if attempt == 1:
+            _time.sleep(0.01)
+    print(f"[game-log] could not read {path}: {problem}", file=sys.stderr)
+    return None
+
+
+def _game_log(speaker: str, text: str, camp: Optional[str] = None) -> None:
+    """Append one entry to the game log of `camp` (a line's campaign, as
+    _append_log read it) or else of the active campaign, if it has one on.
+
+    Never raises: the line is already on the feed, and a log that can't be
+    written must not turn it into an error.
+    """
+    # Found as the session tail and the narrator voice find it. Only a folder
+    # whose own state.md turns the log on is ever written to.
+    try:
+        if camp is None:
+            camp = _active_campaign_name()
+        if not camp or not _game_log_campaign_ok(camp):
+            return
+        camp_dir = _find_campaign(camp)
+    except (OSError, ValueError):
+        return
+    n = _game_log_session(camp_dir / "state.md")
+    if n is None:
+        return
+    path = camp_dir / "transcripts" / f"session-{n}.md"
+    # Nothing sent can pass for another entry: the speaker is one line of plain
+    # text, and every line of the text is quoted.
+    speaker = " ".join(_GAME_LOG_MARKUP.sub(" ", speaker).split())[:80]
+    text = "\n".join(f"> {line}" if line.strip() else ">" for line in text.splitlines())
+    try:
+        # One writer at a time, so a continued entry is never split by another,
+        # and the clock is read inside, so entries are in time order.
+        with _game_log_lock:
+            now = _time.time()
+            last = _game_log_last
+            if (last["path"] == path and last["speaker"] == speaker
+                    and now - last["ts"] < _GAME_LOG_MERGE_SECS and path.exists()):
+                block = f"{text}\n\n"
+            else:
+                stamp = _time.strftime("%Y-%m-%d %H:%M:%S", _time.localtime(now))
+                block = f"**[{stamp}] {speaker}:**\n\n{text}\n\n"
+                path.parent.mkdir(exist_ok=True)
+                if not path.exists():
+                    block = f"# Game log — {camp_dir.name}, session {n}\n\n" + block
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(block)
+            last.update(path=path, speaker=speaker, ts=now)
+    except (OSError, ValueError) as e:
+        # The table turned the log on: say the words were lost, not just drop them.
+        print(f"[game-log] could not write {path}: {e}", file=sys.stderr)
+
+
 # ─── Narrator voice (Gemini Flash TTS) ────────────────────────────────────────
 # Voice selection persists per-campaign in state.md → ## Session Flags →
 # `tts_voice: <name>`. Read at /index render, written by POST /voice.
 
 _VOICE_PAT = re.compile(r"^\s*tts_voice:\s*([A-Za-z]+)\s*$", re.MULTILINE)
-
-
-def _active_campaign_name() -> Optional[str]:
-    try:
-        return open(CAMP_FILE, encoding="utf-8").read().strip() or None
-    except OSError:
-        return None
 
 
 def _read_narrator_voice() -> str:
@@ -2366,14 +2628,8 @@ def player_dice():
     log_entry = {"text": text, "dice": True, "character": character}
     if hold:
         log_entry["held"] = True
-    try:
-        _camp_stamp = open(CAMP_FILE, encoding="utf-8").read().strip()
-        if _camp_stamp:
-            log_entry["_camp"] = _camp_stamp
-    except Exception:
-        pass
 
-    _append_log(log_entry, payload)
+    camp = _append_log(log_entry, payload)   # stamped with its campaign there
     _persist_log()
     _persist_tail()
 
@@ -2410,13 +2666,20 @@ def player_dice():
     # is already on the feed, so a failed queue write must not turn it into an
     # error on the phone.
     member = bool(known) and _char_ok(character, known) and character != "Everybody"
+    # The game log has only the rolls that reach the DM: one answering a
+    # request, and one queued here. A held roll is logged when it goes with
+    # its move (_check_auto_trigger), so one the phone drops never is.
+    reaches_dm = pending_changed
     if (not pending_changed and not hold and member
             and _device_ok(request.headers.get("X-DND-Device", ""), request.remote_addr) == "approved"
             and _rate_ok(request.remote_addr or "?", _roll_rate_buckets, _ROLL_RATE_MAX)):
         try:
             _queue_append(f"[{character}] (roll): {text}")
+            reaches_dm = True
         except OSError as e:
             print(f"[dice] could not queue the roll for the DM: {e}", file=sys.stderr)
+    if reaches_dm:
+        _game_log(f"{character} (roll)", text, camp)
 
     # The roll's log id: the phone sends it back to have a held roll go with
     # the player's next move.
@@ -3145,9 +3408,9 @@ def _held_rolls(character: str, ids: list, deliver: bool = False) -> list:
     return found
 
 
-def _roll_lines(character: str, ids: list) -> list:
-    """Queue lines for the rolls a phone held and sent with a move."""
-    return [f"[{character}] (roll): {r['text']}" for r in _held_rolls(character, ids, deliver=True)]
+def _roll_texts(character: str, ids: list) -> list:
+    """The display's text of the rolls a phone held and sent with a move."""
+    return [r["text"] for r in _held_rolls(character, ids, deliver=True)]
 
 
 @app.route("/player-input/stage", methods=["POST"])

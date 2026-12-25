@@ -51,6 +51,20 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   unchanged. `_ttsPlayBlock` now resolves `true` once audio starts and `false` when nothing plays, and takes
   `{quiet: true}` for callers that report failures themselves. See *When the natural voice fails* in
   `docs/SKILL-tts.md`.
+- **A word-for-word game log, for a table that wants one.** Summaries flatten what was said: once a session is
+  compacted or archived, a promise, a price or a name as an NPC first gave it survives only as the DM's paraphrase.
+  With `game_log: on` in `state.md → ## Session Flags` (offered at `/dm:dnd new`, `/dm:dnd game-log on|off` for an
+  existing campaign, off by default), the display writes every narration, NPC line and roll, and every move a player
+  sends from a phone, to `transcripts/session-<N>.md`, N being the `Session count` in the `state.md` header, so each
+  session has its own file and nothing has to be renamed at the end. The flag is read at each line, so it needs no
+  restart. Pieces of one message are one entry; a move is logged as it reached the DM, and the DM's `--player` echo of
+  it after it, labelled; the session tail replayed at load (`send.py --replay`) is not logged again; and a line that
+  can't be written never breaks play. The DM never loads a transcript; it searches one only when the exact words
+  matter. The log stores what players type on their phones, word for word, which is why it is opt-in. `/dm:dnd new`
+  now clears the display's campaign at step 1 (`push_stats.py --set-campaign ""`, which used to send nothing), so
+  its setup rolls go into no campaign's tail or log, points the display at the new campaign once its `state.md` is
+  written, and writes the table's log choice there, so its first session isn't logged into the one loaded before.
+  See `display/README.md` → *Game log*.
 
 ### Changed
 - **A rename reaches every journal file.** `npc_rename.py` renamed inside the players' notes
@@ -59,6 +73,20 @@ Versions before **1.6.0** are reconstructed retroactively from git history; the 
   following no link). Every journal file is player-visible, so the plan and the prompt list those files apart,
   with a warning that the players will see the change; SKILL-commands.md says a reveal (a new name the party
   learns) is a new event, not a rename.
+- **Each session gets its own number.** Nothing said when the `Session count` in the `state.md` header rises, so it
+  stayed at the 0 `/dm:dnd new` writes, and every game log and companion-log heading was session 0. `/dm:dnd load`
+  now raises it by one and sets `Last session` to today, unless `Last session` is already today: a reload the same
+  day is the same session. `/dm:dnd new` sets `Last session` to today, so a campaign started and reloaded the same
+  day stays session 0.
+
+### Fixed
+- **A new campaign's session tail starts empty.** Switching the display to a campaign that had no tail yet kept the
+  previous campaign's last lines in its buffer, and they were saved as the new campaign's tail, so the next `/dm:dnd
+  load` replayed them on its screen. The buffer is now emptied whenever the campaign changes: when the new name leads
+  to another folder, so the same campaign named in another case or through a link keeps its tail, at a switch and
+  after a restart. A line said during a switch goes wholly to the campaign before it or the one after, and
+  `.campaign` is replaced rather than rewritten in place, so no reader finds it empty; on Windows, if a reader holds it
+  open, it is written in place after a few brief retries. A switch that fails says so in the display's log.
 
 ## [2.10.0] — 2026-12-18 — Reactions before the hit, the story on the phone, and NPCs who only know what they have learned
 

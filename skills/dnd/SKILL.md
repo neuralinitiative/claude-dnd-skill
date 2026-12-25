@@ -177,6 +177,7 @@ inside the plugin (so it survives updates/uninstalls):
   journal/<character>-notes.md ← player-visible: each player's notes, on their phone (see Player journal)
   state.md / world.md / npcs.md / session-log.md / characters/<name>.md
   continuity-archive.md  ← only with cold_archive: on; archived session summaries, read on demand
+  transcripts/session-<N>.md ← only with game_log: on; narration, rolls and moves as they were sent, written by the display; searched, never loaded
   companions/<name>-log.md ← each companion's own log: one line per turn, in its own words
   companions/<name>.md   ← one sheet per NPC travelling with the party (played by the `companion` subagent)
   secrets.md             ← knowledge registry: who in the fiction knows each secret (DM-only)
@@ -250,6 +251,7 @@ Once a campaign is loaded, stay in DM mode. Interpret all player messages as in-
   - **For a specific NPC's attitude or goals:** read only that NPC's entry in `npcs-full.md`, not the whole file.
   - **For a specific past event:** read `state.md → ## Continuity Archive` first (with `cold_archive: on` it holds only headings: read that session's entry in `continuity-archive.md`); escalate to `session-log.md` only if the archive bullet is insufficient.
   - **With `cold_archive: on`:** before a recap, and when an NPC or place tagged `(archive: S4, S9)` enters the scene, first read those sessions in `continuity-archive.md`.
+  - **For the exact words said in play** (a promise, a price, a name as first given, what a player sent from their phone), with `game_log: on`: search `transcripts/` for a word from it (Grep, or `grep -n`) and read the lines around the hit, never paraphrase from memory. What it says was said is the final word; an entry headed `(DM's echo)` is your own version of a move, and the only record of one typed at the terminal. Never load a transcript whole, at load or any other time: it holds whole sessions.
   - **For PC sheet facts:** read `characters/<PC>.md`.
   - **For predefined-story detail (imported campaigns):** re-read the current chapter's `source/<id>.md`, never a compacted recollection of it — a flattened summary of published boxed text or a stat block is exactly the kind of detail compaction corrupts. For a broader-arc question, read `arc.md`; for a location/quest, `world-nodes.md`.
 

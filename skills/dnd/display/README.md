@@ -235,6 +235,19 @@ Events and Prices go through the notes' reader: fixed names in `journal/` only, 
 
 The ◈ button in the top-right corner fires a one-shot hint from `dm_help.py` — a single `--tutor` block appears in the feed with a tactical suggestion for the current situation. This is separate from tutor mode (`/dnd tutor on`) which appends hints to every response.
 
+### Game log
+
+With `game_log: on` in the campaign's `state.md → ## Session Flags` (`/dm:dnd game-log on`, or *Keep a log* at `/dm:dnd new`; off by default), the display writes the narration, rolls and players' moves to `<campaign>/transcripts/session-<N>.md`, N being the `Session count` in the `state.md` header (a header without one counts as 0). Each session gets its own file, so there is nothing to rename at the end, and `transcripts/` is created when the first line is written. The display reads the flag at each line, so turning it on or off mid-session needs no restart.
+
+- A new file starts with `# Game log — <campaign>, session <N>`. Each entry is a `**[YYYY-MM-DD HH:MM:SS] Speaker:**` line (local time), then the text as the display showed it (narration after the display's own clean-up), quoted (`> `) line by line, so nothing in it can pass for another entry; the speaker is cut to one line of plain text.
+- The speakers: `Narration`; an NPC's name (`send.py --npc`); `DM (roll)` (`send.py --dice`); `<Char>` for a player's move, logged when it goes to the DM, as the DM gets it, so a move edited or withdrawn before then is logged only as sent; `<Char> (roll)` for a roll on the phone's dice pad, in the display's words, logged once: when rolled, or, for one held for the next move, just before that move as it goes to the DM. The log has only rolls that reach the DM; one the device or rate checks refuse, or a held one the phone drops, still shows on the feed.
+- `<Char> (DM's echo)` for the DM's version of a move (`send.py --player` / `--action`), every time; for a move typed at the terminal it is the only record. A move sent from a phone therefore has two entries, the player's words and then the DM's: both appear, as the display showed them, and nothing is skipped, so nothing is lost.
+- Not logged: a line sent with `--replay` (the session tail `/dm:dnd load` puts back on the screen, logged when it was first said), tutor hints, and Inspiration, XP and milestone awards.
+- Pieces from the same speaker within 2 seconds of each other are one entry: `send.py` posts a long narration as several pieces.
+- A line that can't be written never breaks play: it still shows on every screen, and the display's own log says `[game-log] could not write …`. A `state.md` read that fails, comes back empty or shorter than the file (a rewrite in progress) is tried once more; if it fails again the line isn't logged and the display's log says `[game-log] could not read …`. A missing `state.md`, or one without `## Session Flags`, means no log. The flag is parsed again only when `state.md` changes, so most lines cost one `stat`. A `.campaign` name that leads outside `campaigns/` (a path separator, `..` or a drive) gets no log. With no active campaign (`push_stats.py --set-campaign ""`, sent by `/dm:dnd new` at step 1) nothing is logged or added to a session tail.
+
+The log holds everything the players type on their phones, word for word, which is why it is off until a table turns it on. It stays in the campaign folder on the machine running the display, and it is never served: no display route reads `transcripts/`. The DM never loads a transcript; it searches one when the exact words matter (SKILL.md → *re-read the source*).
+
 ### Sound effects
 
 `audio.py` scans narration text server-side via compiled regex patterns. On a match it broadcasts `{"sfx": name}` to all connected browsers via SSE. The browser fetches the WAV file from `/audio/sfx/<name>` (synthesized on demand, cached after first request) and plays it via Web Audio API.
