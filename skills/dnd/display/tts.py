@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import os
 import urllib.error
 import urllib.request
@@ -163,7 +164,36 @@ def key_source() -> str:
 # ── Synthesis ───────────────────────────────────────────────────────────────
 
 class TtsError(Exception):
-    """Raised by synthesize_strict; caught by synthesize to fail silently."""
+    """Raised by synthesize_strict; caught by synthesize to fail silently.
+
+    .kind is "quota" when the service refused for quota (try again after
+    .retry_after seconds, 0 when it didn't say), else "error". /tts turns it
+    into the reason the page shows.
+    """
+
+    def __init__(self, msg: str, kind: str = "error", retry_after: int = 0):
+        super().__init__(msg)
+        self.kind = kind
+        self.retry_after = retry_after
+
+
+def _retry_delay(header: Optional[str], body: str) -> int:
+    """Seconds Gemini asks us to wait: its Retry-After header, else the
+    RetryInfo detail in the error body ("37s"), rounded up. 0 when neither
+    names a wait."""
+    try:
+        secs = int(str(header).strip())
+        if secs > 0:
+            return secs
+    except ValueError:
+        pass
+    try:
+        for d in json.loads(body)["error"]["details"]:
+            if "retryDelay" in d:
+                return max(0, math.ceil(float(str(d["retryDelay"]).rstrip("s"))))
+    except (ValueError, KeyError, TypeError, OverflowError):
+        pass
+    return 0
 
 
 def _as_pcm(audio: bytes) -> bytes:
@@ -255,11 +285,19 @@ def synthesize_strict(
                 raise TtsError(f"http {resp.status}")
             raw = resp.read()
     except urllib.error.HTTPError as e:
-        snippet = ""
+        body = ""
         try:
-            snippet = e.read().decode("utf-8", errors="replace")[:200]
+            body = e.read().decode("utf-8", errors="replace")
         except Exception:
             pass
+        # On one line: Gemini pretty-prints its error JSON, and the message
+        # ends up in the display's log, which is read a line at a time.
+        snippet = " ".join(body.split())[:200]
+        if e.code == 429:
+            delay = _retry_delay(e.headers.get("Retry-After") if e.headers else None, body)
+            when = f" (retry in {delay}s)" if delay else ""
+            raise TtsError(f"http 429: quota exhausted{when}: {snippet}",
+                           kind="quota", retry_after=delay) from e
         raise TtsError(f"http {e.code}: {snippet}") from e
     except urllib.error.URLError as e:
         raise TtsError(f"network: {e.reason}") from e
