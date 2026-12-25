@@ -4,7 +4,7 @@ WHY
 ===
 A player keeps notes about the campaign (names, promises, clues), and the DM
 writes in them when the player asks. The phone opened as a character shows
-that character's notes on a Notes tab. The campaign folder also holds the
+that character's notes on a Journal tab. The campaign folder also holds the
 DM's hidden prep (`state.md`, `npcs.md`, `world.md`, `dm/`), so the display
 serves only fixed files from the campaign's `journal/` folder:
 `journal/<character>-notes.md`, found by the name as given, then its slug,
@@ -655,12 +655,10 @@ class JournalDocsTests(unittest.TestCase):
         cls.rule = _section(cls.skill, "## Player journal")
 
     def test_the_folder_rule(self):
-        self.assertIn("`journal/` in the campaign folder is **player-visible**", self.rule)
+        self.assertIn("`journal/` and `maps/` in the campaign folder are **player-visible**", self.rule)
         self.assertIn("Hidden prep", self.rule)
-        self.assertIn("never goes in `journal/`", self.rule)
+        self.assertIn("never goes in `journal/` or `maps/`", self.rule)
         self.assertIn("a `dm/` folder", self.rule)
-        # Only what this change serves: maps come with their own change.
-        self.assertNotIn("maps/", self.rule)
 
     def test_character_sheets_are_readable_on_any_phone_too(self):
         self.assertIn("Every character sheet in `characters/` can be read on any phone too", self.rule)

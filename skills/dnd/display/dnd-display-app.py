@@ -3050,7 +3050,7 @@ def _journal_access_ok() -> bool:
 def get_journal_notes(character):
     """Return a character's notes, journal/<name>-notes.md, as text/markdown.
 
-    Used by the Notes tab of a phone opened as that character. <name> is
+    Used by the Journal tab of a phone opened as that character. <name> is
     found the way the Sheet tab finds a sheet: the name as given, then its
     slugs (Ann Lee -> ann-lee-notes.md). Devices aren't bound to characters,
     so any client with the token can read any character's notes; the docs
@@ -3062,6 +3062,270 @@ def get_journal_notes(character):
     if not names:
         return "Bad character name", 400
     return _serve_journal_file([f"{n}-notes.md" for n in names], "No notes yet")
+
+
+@app.route("/journal/events", methods=["GET"])
+def get_journal_events():
+    """Return journal/events.md, one line per event, newest last."""
+    if not _journal_access_ok():
+        return "Forbidden", 403
+    return _serve_journal_file(["events.md"], "No events yet")
+
+
+@app.route("/journal/prices", methods=["GET"])
+def get_journal_prices():
+    """Return journal/prices.md: prices for places visited or heard of."""
+    if not _journal_access_ok():
+        return "Forbidden", 403
+    return _serve_journal_file(["prices.md"], "No prices yet")
+
+
+# Maps the DM draws for the players, one folder per module or encounter.
+# Only images under <campaign>/maps/ are listed or served: hidden maps live
+# in dm/, and nothing beside the campaign files is picked up by its name.
+_MAP_TYPES = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
+              ".jpeg": "image/jpeg", ".webp": "image/webp"}
+
+
+def _maps_dir():
+    """(maps/, its real path) for the active campaign, or None.
+
+    None when there is no campaign or no maps/ folder, and when maps/ is a
+    link (a symlink, or a Windows junction) or resolves anywhere but
+    <campaign>/maps.
+    """
+    camp = _active_campaign()
+    if not camp:
+        return None
+    camp_dir = str(_campaign_dir(camp))
+    top = os.path.join(camp_dir, "maps")
+    try:
+        st = os.lstat(top)
+    except (OSError, ValueError):
+        return None
+    if _is_link_stat(st) or not stat.S_ISDIR(st.st_mode):
+        return None
+    real_top = os.path.realpath(top)
+    if os.path.normcase(real_top) != os.path.normcase(os.path.join(os.path.realpath(camp_dir), "maps")):
+        return None
+    return top, real_top
+
+
+# Characters that are no part of a name here: NUL everywhere; on Windows also
+# the separators, the colon of a drive or a stream, and the characters no
+# Windows name may hold. On Linux and macOS ":" and "\\" are ordinary.
+_MAP_NAME_BAD = "\0" + ('\\/:*?"<>|' if os.name == "nt" else "")
+
+
+def _map_path_ok(rel: str) -> bool:
+    """True if `rel` has the shape of a listed map's path: names joined by
+    "/", none empty or starting with a dot (so no "." or ".."), none holding
+    a character that is no part of a name here (_MAP_NAME_BAD), and an
+    image's extension. The listing and the map route both apply it."""
+    parts = rel.split("/")
+    return (all(p and not p.startswith(".") and not any(c in p for c in _MAP_NAME_BAD) for p in parts)
+            and os.path.splitext(parts[-1])[1].lower() in _MAP_TYPES)
+
+
+def _plain(path: str, real_top: str, want) -> bool:
+    """True if `path` is no link (symlink or junction), is of the `want`
+    kind (stat.S_ISDIR or stat.S_ISREG), and resolves inside maps/."""
+    try:
+        st = os.lstat(path)
+    except (OSError, ValueError):
+        return False
+    if _is_link_stat(st) or not want(st.st_mode):
+        return False
+    real, top = os.path.normcase(os.path.realpath(path)), os.path.normcase(real_top)
+    try:
+        return os.path.commonpath([real, top]) == top
+    except ValueError:              # another drive on Windows
+        return False
+
+
+def _list_maps() -> dict:
+    """Every servable map: {path relative to maps/ (with "/"): absolute path}.
+
+    Only images, never a dotfile or a dot-folder. Links are skipped (files
+    and folders, maps/ itself included), and so is anything that resolves
+    outside maps/, so no link can publish an image kept elsewhere, such as a
+    hidden map in dm/.
+    """
+    where = _maps_dir()
+    if not where:
+        return {}
+    top, real_top = where
+    found = {}
+    for folder, dirs, files in os.walk(top):
+        dirs[:] = [d for d in dirs
+                   if not d.startswith(".") and _plain(os.path.join(folder, d), real_top, stat.S_ISDIR)]
+        for name in files:
+            path = os.path.join(folder, name)
+            rel = os.path.relpath(path, top).replace(os.sep, "/")
+            if _map_path_ok(rel) and _plain(path, real_top, stat.S_ISREG):
+                found[rel] = path
+    return found
+
+
+# What "no such map" looks like when opening one: nothing there, a name no
+# disk could hold, or no regular file. A name no disk could hold is
+# ENAMETOOLONG on Linux and macOS (EINVAL on a disk that refuses a
+# character), and ERROR_INVALID_NAME on Windows (see _map_absent); a path
+# too long as a whole is ENOENT there. O_NOFOLLOW on a link fails with ELOOP
+# on Linux and macOS, EMLINK on FreeBSD and EFTYPE on NetBSD; opening a
+# socket fails with ENXIO, or EOPNOTSUPP on FreeBSD.
+_MAP_ABSENT = tuple(getattr(errno, n) for n in ("ENOENT", "ENOTDIR", "ENAMETOOLONG", "ELOOP",
+                                                 "EMLINK", "EFTYPE", "ENXIO", "EOPNOTSUPP")
+                    if hasattr(errno, n))
+_WIN_INVALID_NAME = 123     # ERROR_INVALID_NAME, e.g. a name over 255 characters
+
+
+def _map_absent(e: Exception) -> bool:
+    """True if `e`, raised opening a part of a map's path, means "no such
+    map": an errno in _MAP_ABSENT; a ValueError, which Python raises for a
+    name it can't hand the OS at all (one with an accent where file names
+    are ASCII, as under a C locale); or EINVAL for a name the disk refuses.
+
+    CPython gives every Windows error code its table lacks errno EINVAL, a
+    dropped network share among them, so on Windows EINVAL counts only with
+    the code ERROR_INVALID_NAME; any other is an error, not a missing map.
+    """
+    if isinstance(e, ValueError):
+        return True
+    if e.errno == errno.EINVAL:
+        winerror = getattr(e, "winerror", None)
+        if winerror is not None or os.name == "nt":
+            return winerror == _WIN_INVALID_NAME
+        return True
+    return e.errno in _MAP_ABSENT
+
+
+def _read_map(top: str, real_top: str, rel: str):
+    """The bytes of the map at `rel` (a path _map_path_ok accepts); None if
+    there is none: a regular file reached through no link.
+
+    Only `rel` is read, never the whole tree. Where the OS can, the reader
+    opens maps/ without following a link and walks down one folder at a
+    time inside the folder it holds open (O_DIRECTORY |
+    O_NOFOLLOW), so a folder swapped for a link is refused, then opens the
+    file O_NOFOLLOW | O_NONBLOCK (a named pipe can't hold up the request)
+    and checks with fstat that it is a regular file. Elsewhere (Windows)
+    every part of the path is checked for a link or junction, the file must
+    resolve inside maps/, and the file opened must be the file checked.
+    Only what _map_absent accepts reads as "no map" (nothing there, a
+    name no disk could hold, a link, no regular file); any other error
+    raises OSError, so the route reports it rather than serve anything else.
+    """
+    parts = rel.split("/")
+    if _JOURNAL_DIR_FD:
+        try:
+            folder = os.open(top, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except (OSError, ValueError) as e:
+            if _map_absent(e):
+                return None
+            raise
+        try:
+            for part in parts[:-1]:
+                try:
+                    inner = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+                except (OSError, ValueError) as e:
+                    if _map_absent(e):
+                        return None
+                    raise
+                os.close(folder)
+                folder = inner
+            try:
+                fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+            except (OSError, ValueError) as e:
+                if _map_absent(e):
+                    return None
+                raise
+            # A folder opens too (maps/<name>.svg/ is a folder, not a map),
+            # so the kind is checked before Python wraps it, which would
+            # raise IsADirectoryError for one.
+            try:
+                f = os.fdopen(fd, "rb") if stat.S_ISREG(os.fstat(fd).st_mode) else None
+            except BaseException:
+                os.close(fd)
+                raise
+            if f is None:
+                os.close(fd)
+                return None
+            with f:
+                return f.read()
+        finally:
+            os.close(folder)
+    path = top
+    for part in parts:
+        path = os.path.join(path, part)
+        try:
+            checked = os.lstat(path)
+        except (OSError, ValueError) as e:
+            if _map_absent(e):
+                return None
+            raise
+        if _is_link_stat(checked):
+            return None
+    if not stat.S_ISREG(checked.st_mode) or not _plain(path, real_top, stat.S_ISREG):
+        return None
+    with open(path, "rb") as f:
+        return f.read() if os.path.samestat(os.fstat(f.fileno()), checked) else None
+
+
+@app.route("/journal/maps", methods=["GET"])
+def get_journal_maps():
+    """List the maps as JSON: [{"path", "name", "mtime"}], sorted by path.
+
+    `path` is relative to maps/, so its folders are the tree the journal's
+    Maps view shows; `mtime` tells a client that an image changed.
+    """
+    if not _journal_access_ok():
+        return "Forbidden", 403
+    items = []
+    for rel, path in _list_maps().items():
+        try:
+            mtime = os.stat(path).st_mtime
+        except OSError:
+            continue
+        name = os.path.splitext(rel.rsplit("/", 1)[-1])[0]
+        items.append({"path": rel, "name": name, "mtime": mtime})
+    items.sort(key=lambda m: m["path"].lower())
+    resp = jsonify(items)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/journal/map/<path:rel>", methods=["GET"])
+def get_journal_map(rel):
+    """Serve one map image: only a path /journal/maps could list.
+
+    The path must have a listed map's shape (_map_path_ok), and the reader
+    walks it down from maps/, refusing links and anything but a regular
+    file, so nothing outside maps/ is reached and no folder is listed per
+    image. The campaign is resolved once, so the folder checked is the
+    folder read. An SVG opened on its own is a document that could run
+    script, so the policy forbids everything but its own inline styles and
+    data: images, and sandboxes it in an opaque origin. Only the display's
+    own pages may load a map: without a token the Host check passes for any
+    page the DM has open, and another site's <img> could tell from its load
+    or error which map names exist.
+    """
+    if not _journal_access_ok():
+        return "Forbidden", 403
+    where = _maps_dir() if _map_path_ok(rel) else None
+    try:
+        data = _read_map(*where, rel) if where else None
+    except OSError:
+        return "Read error", 500
+    if data is None:
+        return "No such map", 404
+    resp = Response(data, mimetype=_MAP_TYPES[os.path.splitext(rel)[1].lower()])
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
+    resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    return resp
 
 
 @app.route("/device/approve", methods=["POST"])
